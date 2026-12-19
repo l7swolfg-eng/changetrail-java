@@ -1,6 +1,5 @@
 package dev.changetrail;
 
-import java.util.regex.Pattern;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,12 +12,26 @@ public class DependencyGraphBuilder {
 
     // Builds a graph from a single source directory.
     public static DependencyGraph build(Path sourceRoot) throws IOException {
+        return build(sourceRoot, new RegexResolver());
+    }
+
+    public static DependencyGraph build(
+            Path sourceRoot,
+            DependencyResolver resolver
+    ) throws IOException {
         List<Path> files = JavaFileScanner.findJavaFiles(sourceRoot);
-        return buildFromFiles(files);
+        return buildFromFiles(files, resolver);
     }
 
     // Builds a graph containing both production and test files.
     public static DependencyGraph buildProject(Path projectRoot) throws IOException {
+        return buildProject(projectRoot, new RegexResolver());
+    }
+
+    public static DependencyGraph buildProject(
+            Path projectRoot,
+            DependencyResolver resolver
+    ) throws IOException {
         Path mainRoot = projectRoot.resolve("src/main/java");
         Path testRoot = projectRoot.resolve("src/test/java");
 
@@ -30,11 +43,13 @@ public class DependencyGraphBuilder {
             files.addAll(JavaFileScanner.findJavaFiles(testRoot));
         }
 
-        return buildFromFiles(files);
+        return buildFromFiles(files, resolver);
     }
 
-    private static DependencyGraph buildFromFiles(List<Path> files)
-            throws IOException {
+    private static DependencyGraph buildFromFiles(
+            List<Path> files,
+            DependencyResolver resolver
+    ) throws IOException {
 
         DependencyGraph graph = new DependencyGraph();
         Map<String, Path> classFiles = new HashMap<>();
@@ -61,47 +76,14 @@ public class DependencyGraphBuilder {
                     .put(simpleName, file);
         }
 
-        // Second pass: connect files using their imports.
-
+        // Second pass: use the resolver to connect dependent files.
         for (Path file : files) {
-
-            // First, handle explicitly imported classes.
-            for (String imported : JavaImportScanner.findImports(file)) {
-                Path dependency = classFiles.get(imported);
-
-                if (dependency != null && !dependency.equals(file)) {
-                    graph.addDependency(file, dependency);
-                }
-            }
-
-            // Also look for references to classes in the same package.
-            String packageName = JavaPackageScanner.findPackage(file).orElse("");
-            String source = JavaSourceSanitizer.stripNonCode(
-                    Files.readString(file)
-            );
-
-            Map<String, Path> samePackage = packageFiles.getOrDefault(
-                    packageName, Map.of()
-            );
-
-            for (Map.Entry<String, Path> entry : samePackage.entrySet()) {
-                String className = entry.getKey();
-                Path dependency = entry.getValue();
-
-                // A file should not depend on itself.
-                if (dependency.equals(file)) {
-                    continue;
-                }
-
-                // Match the whole class name, not part of another word.
-                String pattern = "\\b" + Pattern.quote(className) + "\\b";
-
-                if (Pattern.compile(pattern).matcher(source).find()) {
-                    graph.addDependency(file, dependency);
-                }
+            for (Path dependency : resolver.resolveDependencies(
+                    file, classFiles, packageFiles
+            )) {
+                graph.addDependency(file, dependency);
             }
         }
-
 
         return graph;
     }
