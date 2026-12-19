@@ -59,10 +59,10 @@ mvn compile
 
 ```bash
 java -cp target/classes dev.changetrail.Main \
-  <project-directory> <changed-file>
+  <project-directory> <changed-file> [<changed-file>...]
 ```
 
-The changed-file path can be relative to the specified project directory.
+Specify one or more changed Java files. Each path can be relative to the specified project directory or absolute. Affected files and tests are combined without duplicates.
 
 ### Example
 
@@ -94,6 +94,17 @@ Affected test files:
 
 Total affected tests: 1
 ```
+
+To analyze multiple changed files, run:
+
+```bash
+java -cp target/classes dev.changetrail.Main \
+  examples/shop-demo \
+  src/main/java/com/shop/payments/PaymentService.java \
+  src/main/java/com/shop/payments/PaymentProcessor.java
+```
+
+Both changed files are listed, and `OrderServiceTest.java` is reported only once.
 
 ## Testing
 

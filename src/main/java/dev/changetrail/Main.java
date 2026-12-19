@@ -1,21 +1,27 @@
 package dev.changetrail;
 
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 public class Main {
 
     public static void main(String[] args) {
+        System.exit(run(args, System.out, System.err));
+    }
 
-        if (args.length != 2) {
-            System.err.println(
-                    "Usage: ChangeTrail <project-directory> <changed-file>"
+    public static int run(String[] args, PrintStream out, PrintStream err) {
+
+        if (args.length < 2) {
+            err.println(
+                    "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
             );
-            System.exit(1);
+            return 1;
         }
 
         try {
@@ -23,75 +29,96 @@ public class Main {
                     .toAbsolutePath()
                     .normalize();
 
-            Path changedFile = Path.of(args[1]);
-
-            // Resolve relative file paths against the project root.
-            if (!changedFile.isAbsolute()) {
-                changedFile = projectRoot.resolve(changedFile);
-            }
-
-            changedFile = changedFile.toAbsolutePath().normalize();
-
             if (!Files.isDirectory(projectRoot)) {
                 throw new IllegalArgumentException("Invalid project directory");
             }
 
-            if (!Files.isRegularFile(changedFile)
-                    || !changedFile.toString().endsWith(".java")) {
-                throw new IllegalArgumentException("Invalid Java file");
+            ChangeSource changeSource = new ExplicitFileSource(
+                    Arrays.asList(args).subList(1, args.length)
+            );
+
+            List<Path> changedFiles = changeSource.getChangedFiles(projectRoot);
+
+            for (Path file : changedFiles) {
+                validateChangedFile(projectRoot, file);
             }
 
-            Path mainRoot = projectRoot.resolve("src/main/java");
-            Path testRoot = projectRoot.resolve("src/test/java");
-
-            if (!changedFile.startsWith(mainRoot)
-                    && !changedFile.startsWith(testRoot)) {
-                throw new IllegalArgumentException(
-                        "Changed file must be inside a Maven Java source directory"
-                );
-            }
-
-            // Build the dependency graph and run BFS.
+            // Build the graph once for all changed files.
             DependencyGraph graph =
                     DependencyGraphBuilder.buildProject(projectRoot);
 
-            List<Path> affected = graph.getAffectedFiles(changedFile)
-                    .stream()
-                    .sorted(Comparator.naturalOrder())
-                    .toList();
+            Set<Path> affected = new TreeSet<>();
 
-            System.out.println("\nChangeTrail - Test Impact Analysis");
+            for (Path file : changedFiles) {
+                affected.addAll(graph.getAffectedFiles(file));
+            }
 
-            System.out.println("\nChanged file:");
-            System.out.println("  " + projectRoot.relativize(changedFile));
+            // Changed files are listed separately from their dependents.
+            affected.removeAll(changedFiles);
 
-            System.out.println("\nAffected files:");
+            out.println("\nChangeTrail - Test Impact Analysis");
+
+            out.println(changedFiles.size() == 1
+                    ? "\nChanged file:" : "\nChanged files:");
+
+            for (Path file : changedFiles) {
+                out.println("  " + projectRoot.relativize(file));
+            }
+
+            out.println("\nAffected files:");
             for (Path file : affected) {
-                System.out.println("  " + projectRoot.relativize(file));
+                out.println("  " + projectRoot.relativize(file));
             }
 
-            // Collect affected tests. A changed test file must run as well.
-            List<Path> affectedTests = new ArrayList<>(affected.stream()
-                    .filter(TestFileIdentifier::isTestFile)
-                    .toList());
+            // Include affected tests and tests that were changed directly.
+            Set<Path> affectedTests = new TreeSet<>();
 
-            if (TestFileIdentifier.isTestFile(changedFile)) {
-                affectedTests.add(changedFile);
+            for (Path file : affected) {
+                if (TestFileIdentifier.isTestFile(file)) {
+                    affectedTests.add(file);
+                }
             }
 
-            affectedTests.sort(Comparator.naturalOrder());
+            for (Path file : changedFiles) {
+                if (TestFileIdentifier.isTestFile(file)) {
+                    affectedTests.add(file);
+                }
+            }
 
-            System.out.println("\nAffected test files:");
+            out.println("\nAffected test files:");
             for (Path file : affectedTests) {
-                System.out.println("  " + projectRoot.relativize(file));
+                out.println("  " + projectRoot.relativize(file));
             }
 
-            System.out.println("\nTotal affected tests: "
+            out.println("\nTotal affected tests: "
                     + affectedTests.size());
 
+            return 0;
+
         } catch (IOException | IllegalArgumentException e) {
-            System.err.println("Error: " + e.getMessage());
-            System.exit(1);
+            err.println("Error: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    private static void validateChangedFile(Path projectRoot, Path changedFile) {
+        Path displayPath = projectRoot.getRoot().equals(changedFile.getRoot())
+                ? projectRoot.relativize(changedFile) : changedFile;
+
+        if (!Files.isRegularFile(changedFile)
+                || !changedFile.toString().endsWith(".java")) {
+            throw new IllegalArgumentException("Invalid Java file: " + displayPath);
+        }
+
+        Path mainRoot = projectRoot.resolve("src/main/java");
+        Path testRoot = projectRoot.resolve("src/test/java");
+
+        if (!changedFile.startsWith(mainRoot)
+                && !changedFile.startsWith(testRoot)) {
+            throw new IllegalArgumentException(
+                    "Changed file must be inside a Maven Java source directory: "
+                            + displayPath
+            );
         }
     }
 }

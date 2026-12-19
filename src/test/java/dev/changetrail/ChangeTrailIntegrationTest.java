@@ -60,21 +60,21 @@ class ChangeTrailIntegrationTest {
                 """);
 
         // Capture the output produced by Main.
-        PrintStream originalOut = System.out;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
 
-        try {
-            System.setOut(new PrintStream(
-                    output, true, StandardCharsets.UTF_8
-            ));
+        try (PrintStream out = new PrintStream(output, true, StandardCharsets.UTF_8);
+             PrintStream err = new PrintStream(errors, true, StandardCharsets.UTF_8)) {
 
-            Main.main(new String[]{
+            int exitCode = Main.run(new String[]{
                     tempDir.toString(),
                     "src/main/java/com/shop/PaymentService.java"
-            });
-        } finally {
-            System.setOut(originalOut);
+            }, out, err);
+
+            assertEquals(0, exitCode);
         }
+
+        assertEquals("", errors.toString(StandardCharsets.UTF_8));
 
         String result = output.toString(StandardCharsets.UTF_8);
 
@@ -100,21 +100,21 @@ class ChangeTrailIntegrationTest {
         // A minimal production directory is required by buildProject().
         Files.createDirectories(tempDir.resolve("src/main/java"));
 
-        PrintStream originalOut = System.out;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
 
-        try {
-            System.setOut(new PrintStream(
-                    output, true, StandardCharsets.UTF_8
-            ));
+        try (PrintStream out = new PrintStream(output, true, StandardCharsets.UTF_8);
+             PrintStream err = new PrintStream(errors, true, StandardCharsets.UTF_8)) {
 
-            Main.main(new String[]{
+            int exitCode = Main.run(new String[]{
                     tempDir.toString(),
                     "src/test/java/com/shop/OrderServiceTest.java"
-            });
-        } finally {
-            System.setOut(originalOut);
+            }, out, err);
+
+            assertEquals(0, exitCode);
         }
+
+        assertEquals("", errors.toString(StandardCharsets.UTF_8));
 
         String result = output.toString(StandardCharsets.UTF_8);
 
