@@ -18,10 +18,17 @@ public class Main {
     public static int run(String[] args, PrintStream out, PrintStream err) {
 
         if (args.length < 2) {
-            err.println(
-                    "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
-            );
-            return 1;
+            return printUsage(err);
+        }
+
+        boolean sinceMode = args[1].equals("--since");
+
+        if (sinceMode) {
+            if (args.length != 3 || args[2].isBlank() || args[2].startsWith("-")) {
+                return printUsage(err);
+            }
+        } else if (Arrays.asList(args).subList(1, args.length).contains("--since")) {
+            return printUsage(err);
         }
 
         try {
@@ -33,11 +40,18 @@ public class Main {
                 throw new IllegalArgumentException("Invalid project directory");
             }
 
-            ChangeSource changeSource = new ExplicitFileSource(
-                    Arrays.asList(args).subList(1, args.length)
-            );
+            ChangeSource changeSource = sinceMode
+                    ? new GitDiffSource(args[2], err)
+                    : new ExplicitFileSource(
+                            Arrays.asList(args).subList(1, args.length)
+                    );
 
             List<Path> changedFiles = changeSource.getChangedFiles(projectRoot);
+
+            if (changedFiles.isEmpty()) {
+                out.println("No Java files changed.");
+                return 0;
+            }
 
             for (Path file : changedFiles) {
                 validateChangedFile(projectRoot, file);
@@ -99,6 +113,14 @@ public class Main {
             err.println("Error: " + e.getMessage());
             return 1;
         }
+    }
+
+    private static int printUsage(PrintStream err) {
+        err.println(
+                "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
+        );
+        err.println("       ChangeTrail <project-directory> --since <ref>");
+        return 1;
     }
 
     private static void validateChangedFile(Path projectRoot, Path changedFile) {

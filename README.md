@@ -13,6 +13,7 @@ Instead of rerunning every test in a project, ChangeTrail helps developers ident
 - Detects basic same-package class references
 - Identifies affected test-source files in Maven projects
 - Provides a command-line interface for analyzing changes
+- Discovers changed Java files using Git
 
 ## Technologies
 
@@ -40,6 +41,7 @@ If PaymentService changes, ChangeTrail traverses the graph to identify the depen
 
 - Java 21 or newer
 - Apache Maven 3.9+
+- Git with support for `git diff --merge-base` (for `--since` mode)
 
 ### Build
 
@@ -63,6 +65,19 @@ java -cp target/classes dev.changetrail.Main \
 ```
 
 Specify one or more changed Java files. Each path can be relative to the specified project directory or absolute. Affected files and tests are combined without duplicates.
+
+Alternatively, discover changed files using Git:
+
+```bash
+java -cp target/classes dev.changetrail.Main \
+  <project-directory> --since <ref>
+```
+
+The ref can be a branch, tag, or commit. ChangeTrail compares the working tree with the merge base of the ref and HEAD, including committed, staged, and unstaged tracked changes. Untracked files are not included until staged.
+
+Only non-deleted Java files under `src/main/java` or `src/test/java` are analyzed. Other changed files are skipped with a note on standard error. If no Java files changed, ChangeTrail exits successfully. The project directory may be a subfolder of a Git repository.
+
+The `--since` flag cannot be combined with explicit changed-file arguments.
 
 ### Example
 
@@ -106,6 +121,15 @@ java -cp target/classes dev.changetrail.Main \
 
 Both changed files are listed, and `OrderServiceTest.java` is reported only once.
 
+To discover changes to the example since the branch point with `main`, run:
+
+```bash
+java -cp target/classes dev.changetrail.Main \
+  examples/shop-demo --since main
+```
+
+Replace `main` with an existing ref in your repository if necessary.
+
 ## Testing
 
 The project uses JUnit 5 for unit and integration testing.
@@ -118,6 +142,7 @@ Tests cover:
 - BFS traversal and circular dependencies
 - Test file identification
 - End-to-end test impact analysis
+- Git-based change discovery and CLI error handling
 
 Run all tests using:
 
@@ -141,7 +166,6 @@ Current limitations include:
 
 - Use JavaParser for more accurate source analysis
 - Support additional Maven modules and source roots
-- Detect changed files automatically using Git
 - Export dependency graphs for visualization
 - Improve test selection accuracy
 

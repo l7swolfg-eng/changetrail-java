@@ -14,6 +14,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ChangedFileValidationTest {
 
+    private static final String USAGE =
+            "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
+                    + System.lineSeparator()
+                    + "       ChangeTrail <project-directory> --since <ref>";
+
     @TempDir
     Path tempDir;
 
@@ -62,7 +67,7 @@ class ChangedFileValidationTest {
     @Test
     void reportsUsageWhenNoChangedFileIsProvided() {
         assertCliError(
-                "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]",
+                USAGE,
                 tempDir.toString()
         );
     }
@@ -73,6 +78,25 @@ class ChangedFileValidationTest {
                 "Error: Invalid project directory",
                 tempDir.resolve("missing-project").toString(),
                 "Service.java"
+        );
+    }
+
+    @Test
+    void rejectsSinceWithoutRef() {
+        assertCliError(USAGE, tempDir.toString(), "--since");
+    }
+
+    @Test
+    void rejectsSinceFollowedByExplicitFile() {
+        assertCliError(
+                USAGE, tempDir.toString(), "--since", "main", "Service.java"
+        );
+    }
+
+    @Test
+    void rejectsExplicitFileFollowedBySince() {
+        assertCliError(
+                USAGE, tempDir.toString(), "Service.java", "--since", "main"
         );
     }
 
