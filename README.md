@@ -65,21 +65,15 @@ The `regex` resolver uses exact imports and basic same-package text matching. It
 Clone the repository and run:
 
 ```bash
-mvn clean test
+mvn package
 ```
 
-Then compile and copy the runtime dependencies:
-
-```bash
-mvn compile dependency:copy-dependencies -DincludeScope=runtime
-```
-
-The JavaParser dependency is required on the runtime classpath for the default resolver.
+This runs the tests and builds an executable JAR at `target/changetrail.jar`, including JavaParser and all runtime dependencies.
 
 ### Run
 
 ```bash
-java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+java -jar target/changetrail.jar \
   <project-directory> <changed-file> [<changed-file>...] [--resolver regex|javaparser]
 ```
 
@@ -88,7 +82,7 @@ Specify one or more changed Java files. Each path can be relative to the specifi
 Alternatively, discover changed files using Git:
 
 ```bash
-java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+java -jar target/changetrail.jar \
   <project-directory> --since <ref> [--resolver regex|javaparser]
 ```
 
@@ -100,8 +94,6 @@ The `--since` flag cannot be combined with explicit changed-file arguments.
 
 Use `--resolver javaparser` (the default) for AST-based analysis or `--resolver regex` for the original lightweight analysis. The option and its value may appear anywhere after the project directory, including between changed-file arguments.
 
-The commands below use the macOS/Linux classpath separator (`:`). On Windows, use `;` instead.
-
 ### Example
 
 The repository includes a sample Java project under `examples/shop-demo`.
@@ -109,7 +101,7 @@ The repository includes a sample Java project under `examples/shop-demo`.
 Run:
 
 ```bash
-java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+java -jar target/changetrail.jar \
   examples/shop-demo \
   src/main/java/com/shop/payments/PaymentService.java
 ```
@@ -136,7 +128,7 @@ Total affected tests: 1
 To analyze multiple changed files, run:
 
 ```bash
-java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+java -jar target/changetrail.jar \
   examples/shop-demo \
   src/main/java/com/shop/payments/PaymentService.java \
   src/main/java/com/shop/payments/PaymentProcessor.java
@@ -147,7 +139,7 @@ Both changed files are listed, and `OrderServiceTest.java` is reported only once
 To select the regex resolver explicitly, run:
 
 ```bash
-java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+java -jar target/changetrail.jar \
   examples/shop-demo --resolver regex \
   src/main/java/com/shop/payments/PaymentService.java
 ```
@@ -155,7 +147,7 @@ java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
 To discover changes to the example since the branch point with `main`, run:
 
 ```bash
-java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+java -jar target/changetrail.jar \
   examples/shop-demo --since main
 ```
 
