@@ -13,15 +13,16 @@ public class RegexResolver implements DependencyResolver {
     @Override
     public Set<Path> resolveDependencies(
             Path file,
-            Map<String, Path> classFiles,
-            Map<String, Map<String, Path>> packageFiles
+            ProjectIndex index
     ) throws IOException {
 
         Set<Path> dependencies = new HashSet<>();
 
         // First, handle explicitly imported classes.
         for (String imported : JavaImportScanner.findImports(file)) {
-            Path dependency = classFiles.get(imported);
+            // Retain exact import matching for the regex resolver.
+            Path dependency = index.findExactByQualifiedName(imported)
+                    .orElse(null);
 
             if (dependency != null && !dependency.equals(file)) {
                 dependencies.add(dependency);
@@ -34,9 +35,7 @@ public class RegexResolver implements DependencyResolver {
                 Files.readString(file)
         );
 
-        Map<String, Path> samePackage = packageFiles.getOrDefault(
-                packageName, Map.of()
-        );
+        Map<String, Path> samePackage = index.classesInPackage(packageName);
 
         for (Map.Entry<String, Path> entry : samePackage.entrySet()) {
             String className = entry.getKey();

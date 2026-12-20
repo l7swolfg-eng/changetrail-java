@@ -76,10 +76,12 @@ public class DependencyGraphBuilder {
                     .put(simpleName, file);
         }
 
+        ProjectIndex index = new ProjectIndex(classFiles, packageFiles);
+
         // Second pass: use the resolver to connect dependent files.
         for (Path file : files) {
             for (Path dependency : resolver.resolveDependencies(
-                    file, classFiles, packageFiles
+                    file, index
             )) {
                 graph.addDependency(file, dependency);
             }

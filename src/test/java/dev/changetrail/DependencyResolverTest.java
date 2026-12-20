@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,12 +52,43 @@ class DependencyResolverTest {
                 "com.shop.payments", Map.of("PaymentService", payment)
         );
 
+        ProjectIndex index = new ProjectIndex(classFiles, packageFiles);
         DependencyResolver resolver = new RegexResolver();
 
         assertEquals(
                 Set.of(payment, logger),
-                resolver.resolveDependencies(order, classFiles, packageFiles)
+                resolver.resolveDependencies(order, index)
         );
+    }
+
+    @Test
+    void regexResolverRetainsExactImportMatching() throws IOException {
+        Path consumer = tempDir.resolve("Consumer.java");
+        Path outer = tempDir.resolve("Outer.java");
+
+        Files.writeString(consumer, """
+                package com.client;
+
+                import com.x.Outer.Inner;
+
+                public class Consumer {
+                    private Inner value;
+                }
+                """);
+
+        ProjectIndex index = new ProjectIndex(
+                Map.of("com.x.Outer", outer),
+                Map.of("com.x", Map.of("Outer", outer))
+        );
+
+        assertEquals(
+                Optional.of(outer),
+                index.findByQualifiedName("com.x.Outer.Inner")
+        );
+
+        // Prefix lookup is available without changing the regex algorithm.
+        DependencyResolver resolver = new RegexResolver();
+        assertTrue(resolver.resolveDependencies(consumer, index).isEmpty());
     }
 
     @Test
@@ -67,9 +99,9 @@ class DependencyResolverTest {
         Files.writeString(first, "public class First {}");
         Files.writeString(second, "public class Second {}");
 
-        DependencyResolver resolver = (file, classFiles, packageFiles) -> {
-            assertEquals(first, classFiles.get("First"));
-            assertEquals(second, packageFiles.get("").get("Second"));
+        DependencyResolver resolver = (file, index) -> {
+            assertEquals(Optional.of(first), index.findByQualifiedName("First"));
+            assertEquals(Optional.of(second), index.findInPackage("", "Second"));
 
             return file.equals(second) ? Set.of(first) : Set.of();
         };
@@ -97,9 +129,9 @@ class DependencyResolverTest {
         Files.writeString(service, "public class Service {}");
         Files.writeString(test, "public class ServiceTest {}");
 
-        DependencyResolver resolver = (file, classFiles, packageFiles) -> {
-            assertEquals(service, classFiles.get("Service"));
-            assertEquals(test, classFiles.get("ServiceTest"));
+        DependencyResolver resolver = (file, index) -> {
+            assertEquals(Optional.of(service), index.findByQualifiedName("Service"));
+            assertEquals(Optional.of(test), index.findByQualifiedName("ServiceTest"));
 
             return file.equals(test) ? Set.of(service) : Set.of();
         };
