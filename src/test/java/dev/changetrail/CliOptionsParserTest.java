@@ -17,6 +17,7 @@ class CliOptionsParserTest {
         assertEquals(List.of("First.java", "Second.java"), options.changedFiles());
         assertEquals(Optional.empty(), options.sinceRef());
         assertEquals(CliOptions.Resolver.JAVAPARSER, options.resolver());
+        assertEquals(CliOptions.Format.TEXT, options.format());
     }
 
     @Test
@@ -27,6 +28,7 @@ class CliOptionsParserTest {
         assertEquals(List.of(), options.changedFiles());
         assertEquals(Optional.of("main"), options.sinceRef());
         assertEquals(CliOptions.Resolver.JAVAPARSER, options.resolver());
+        assertEquals(CliOptions.Format.TEXT, options.format());
     }
 
     @Test
@@ -35,7 +37,8 @@ class CliOptionsParserTest {
                 "project",
                 List.of("First.java", "Second.java"),
                 Optional.empty(),
-                CliOptions.Resolver.REGEX
+                CliOptions.Resolver.REGEX,
+                CliOptions.Format.TEXT
         );
 
         assertEquals(expected, parse(
@@ -57,7 +60,8 @@ class CliOptionsParserTest {
                 "project",
                 List.of(),
                 Optional.of("HEAD~1"),
-                CliOptions.Resolver.REGEX
+                CliOptions.Resolver.REGEX,
+                CliOptions.Format.TEXT
         );
 
         assertEquals(expected, parse(
@@ -76,6 +80,7 @@ class CliOptionsParserTest {
         );
 
         assertEquals(CliOptions.Resolver.JAVAPARSER, options.resolver());
+        assertEquals(CliOptions.Format.TEXT, options.format());
     }
 
     @Test
@@ -197,6 +202,102 @@ class CliOptionsParserTest {
 
         assertInstanceOf(JavaParserResolver.class, since.createResolver());
         assertInstanceOf(GitDiffSource.class, since.createChangeSource(System.err));
+    }
+
+    @Test
+    void acceptsAllExplicitFormats() {
+        assertEquals(CliOptions.Format.TEXT,
+                parse("project", "First.java", "--format", "text").format());
+        assertEquals(CliOptions.Format.SUREFIRE,
+                parse("project", "First.java", "--format", "surefire").format());
+        assertEquals(CliOptions.Format.JSON,
+                parse("project", "First.java", "--format", "json").format());
+    }
+
+    @Test
+    void acceptsFormatBeforeBetweenAndAfterChangedFiles() {
+        CliOptions expected = new CliOptions(
+                "project", List.of("First.java", "Second.java"),
+                Optional.empty(), CliOptions.Resolver.JAVAPARSER,
+                CliOptions.Format.JSON
+        );
+
+        assertEquals(expected, parse(
+                "project", "--format", "json", "First.java", "Second.java"
+        ));
+        assertEquals(expected, parse(
+                "project", "First.java", "--format", "json", "Second.java"
+        ));
+        assertEquals(expected, parse(
+                "project", "First.java", "Second.java", "--format", "json"
+        ));
+    }
+
+    @Test
+    void combinesFormatWithSinceAndResolver() {
+        CliOptions expected = new CliOptions(
+                "project", List.of(), Optional.of("main"),
+                CliOptions.Resolver.REGEX, CliOptions.Format.SUREFIRE
+        );
+
+        assertEquals(expected, parse(
+                "project", "--format", "surefire", "--since", "main",
+                "--resolver", "regex"
+        ));
+        assertEquals(expected, parse(
+                "project", "--resolver", "regex", "--since", "main",
+                "--format", "surefire"
+        ));
+    }
+
+    @Test
+    void rejectsUnknownFormat() {
+        IllegalArgumentException error = assertThrows(
+                IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--format", "xml")
+        );
+
+        assertEquals("Unknown format: xml", error.getMessage());
+    }
+
+    @Test
+    void rejectsMissingFormatValue() {
+        assertEquals("Missing value for --format", assertThrows(
+                IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--format")
+        ).getMessage());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "--format", "--since", "main"));
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--format", " "));
+    }
+
+    @Test
+    void rejectsDuplicateFormat() {
+        assertEquals("Duplicate --format", assertThrows(
+                IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--format", "json",
+                        "--format", "text")
+        ).getMessage());
+    }
+
+    @Test
+    void formatDoesNotReplaceTheRequiredChangeSource() {
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "--format", "json"));
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("--format", "json", "project", "First.java"));
+    }
+
+    @Test
+    void createsSelectedFormatter() {
+        assertInstanceOf(TextFormatter.class,
+                parse("project", "First.java").createFormatter());
+        assertInstanceOf(SurefireFormatter.class,
+                parse("project", "First.java", "--format", "surefire").createFormatter());
+        assertInstanceOf(JsonFormatter.class,
+                parse("project", "First.java", "--format", "json").createFormatter());
     }
 
     private CliOptions parse(String... args) {

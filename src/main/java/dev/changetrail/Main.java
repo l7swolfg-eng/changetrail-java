@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -39,40 +40,24 @@ public class Main {
 
             List<Path> changedFiles = changeSource.getChangedFiles(projectRoot);
 
-            if (changedFiles.isEmpty()) {
-                out.println("No Java files changed.");
-                return 0;
-            }
-
-            for (Path file : changedFiles) {
-                validateChangedFile(projectRoot, file);
-            }
-
-            // Build the graph once for all changed files.
-            DependencyGraph graph =
-                    DependencyGraphBuilder.buildProject(projectRoot, options.createResolver());
-
             Set<Path> affected = new TreeSet<>();
 
-            for (Path file : changedFiles) {
-                affected.addAll(graph.getAffectedFiles(file));
-            }
+            // Skip graph construction when Git found no Java changes.
+            if (!changedFiles.isEmpty()) {
+                for (Path file : changedFiles) {
+                    validateChangedFile(projectRoot, file);
+                }
 
-            // Changed files are listed separately from their dependents.
-            affected.removeAll(changedFiles);
+                // Build the graph once for all changed files.
+                DependencyGraph graph =
+                        DependencyGraphBuilder.buildProject(projectRoot, options.createResolver());
 
-            out.println("\nChangeTrail - Test Impact Analysis");
+                for (Path file : changedFiles) {
+                    affected.addAll(graph.getAffectedFiles(file));
+                }
 
-            out.println(changedFiles.size() == 1
-                    ? "\nChanged file:" : "\nChanged files:");
-
-            for (Path file : changedFiles) {
-                out.println("  " + projectRoot.relativize(file));
-            }
-
-            out.println("\nAffected files:");
-            for (Path file : affected) {
-                out.println("  " + projectRoot.relativize(file));
+                // Changed files are listed separately from their dependents.
+                affected.removeAll(changedFiles);
             }
 
             // Include affected tests and tests that were changed directly.
@@ -90,13 +75,14 @@ public class Main {
                 }
             }
 
-            out.println("\nAffected test files:");
-            for (Path file : affectedTests) {
-                out.println("  " + projectRoot.relativize(file));
-            }
+            AnalysisResult result = new AnalysisResult(
+                    relativePaths(projectRoot, changedFiles),
+                    relativePaths(projectRoot, affected),
+                    relativePaths(projectRoot, affectedTests),
+                    options.resolver()
+            );
 
-            out.println("\nTotal affected tests: "
-                    + affectedTests.size());
+            options.createFormatter().format(result, out);
 
             return 0;
 
@@ -104,6 +90,12 @@ public class Main {
             err.println("Error: " + e.getMessage());
             return 1;
         }
+    }
+
+    private static List<Path> relativePaths(Path projectRoot, Collection<Path> files) {
+        return files.stream()
+                .map(projectRoot::relativize)
+                .toList();
     }
 
     private static void validateChangedFile(Path projectRoot, Path changedFile) {

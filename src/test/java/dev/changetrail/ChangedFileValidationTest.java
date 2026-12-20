@@ -16,13 +16,16 @@ class ChangedFileValidationTest {
 
     private static final String USAGE =
             "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
-                    + " [--resolver regex|javaparser]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
                     + System.lineSeparator()
                     + "       ChangeTrail <project-directory> --since <ref>"
-                    + " [--resolver regex|javaparser]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
                     + System.lineSeparator()
                     + "       --resolver may appear anywhere after the project directory"
-                    + " (default: javaparser)";
+                    + " (default: javaparser)"
+                    + System.lineSeparator()
+                    + "       --format may appear anywhere after the project directory"
+                    + " (default: text)";
 
     @TempDir
     Path tempDir;
@@ -112,6 +115,14 @@ class ChangedFileValidationTest {
         assertUsageError(
                 "Unknown resolver: unknown",
                 tempDir.toString(), "Service.java", "--resolver", "unknown"
+        );
+    }
+
+    @Test
+    void rejectsUnknownFormat() {
+        assertUsageError(
+                "Unknown format: unknown",
+                tempDir.toString(), "Service.java", "--format", "unknown"
         );
     }
 

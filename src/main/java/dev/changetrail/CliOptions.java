@@ -8,12 +8,19 @@ public record CliOptions(
         String projectDirectory,
         List<String> changedFiles,
         Optional<String> sinceRef,
-        Resolver resolver
+        Resolver resolver,
+        Format format
 ) {
 
     public enum Resolver {
         REGEX,
         JAVAPARSER
+    }
+
+    public enum Format {
+        TEXT,
+        SUREFIRE,
+        JSON
     }
 
     public CliOptions {
@@ -26,6 +33,14 @@ public record CliOptions(
         }
 
         return new ExplicitFileSource(changedFiles);
+    }
+
+    public OutputFormatter createFormatter() {
+        return switch (format) {
+            case TEXT -> new TextFormatter();
+            case SUREFIRE -> new SurefireFormatter();
+            case JSON -> new JsonFormatter();
+        };
     }
 
     public DependencyResolver createResolver() {

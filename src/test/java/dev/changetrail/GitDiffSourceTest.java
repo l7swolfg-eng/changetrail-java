@@ -207,6 +207,62 @@ class GitDiffSourceTest {
         assertTrue(result.errors().contains("Note: Skipping non-Java file: README.md"));
     }
 
+    @Test
+    void keepsGitSkipNotesOffMachineReadableStdout() throws Exception {
+        initRepo();
+        write("src/main/java/com/shop/Service.java", "package com.shop;\nclass Service {}");
+        write("src/test/java/com/shop/ServiceTest.java",
+                "package com.shop;\nclass ServiceTest { Service service; }");
+        write("README.md", "Original");
+        startFeatureBranch();
+
+        write("src/main/java/com/shop/Service.java",
+                "package com.shop;\nclass Service { int value; }");
+        write("README.md", "Changed");
+
+        CliResult surefire = runSince(tempDir, "base", "--format", "surefire");
+        assertEquals(0, surefire.exitCode());
+        assertEquals("-Dtest=com.shop.ServiceTest" + System.lineSeparator(), surefire.output());
+        assertTrue(surefire.errors().contains("Note: Skipping non-Java file: README.md"));
+
+        CliResult json = runSince(tempDir, "base", "--format", "json");
+        assertEquals(0, json.exitCode());
+        assertEquals(List.of(
+                "{",
+                "  \"changedFiles\": [\"src/main/java/com/shop/Service.java\"],",
+                "  \"affectedFiles\": [\"src/test/java/com/shop/ServiceTest.java\"],",
+                "  \"affectedTests\": [\"src/test/java/com/shop/ServiceTest.java\"],",
+                "  \"resolver\": \"javaparser\"",
+                "}"
+        ), json.output().lines().toList());
+        assertTrue(json.errors().contains("Note: Skipping non-Java file: README.md"));
+    }
+
+    @Test
+    void machineFormatsHandleOnlyNonJavaChanges() throws Exception {
+        initRepo();
+        write("README.md", "Original");
+        startFeatureBranch();
+        write("README.md", "Changed");
+
+        CliResult surefire = runSince(tempDir, "base", "--format", "surefire");
+        assertEquals(0, surefire.exitCode());
+        assertEquals("", surefire.output());
+        assertTrue(surefire.errors().contains("Note: Skipping non-Java file: README.md"));
+
+        CliResult json = runSince(tempDir, "base", "--format", "json");
+        assertEquals(0, json.exitCode());
+        assertEquals(List.of(
+                "{",
+                "  \"changedFiles\": [],",
+                "  \"affectedFiles\": [],",
+                "  \"affectedTests\": [],",
+                "  \"resolver\": \"javaparser\"",
+                "}"
+        ), json.output().lines().toList());
+        assertTrue(json.errors().contains("Note: Skipping non-Java file: README.md"));
+    }
+
     private void initRepo() throws Exception {
         git("init", "-b", "base");
         git("config", "user.name", "ChangeTrail Test");
@@ -257,16 +313,18 @@ class GitDiffSourceTest {
         }
     }
 
-    private CliResult runSince(Path projectRoot, String ref) {
+    private CliResult runSince(Path projectRoot, String ref, String... extraArgs) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ByteArrayOutputStream errors = new ByteArrayOutputStream();
         int exitCode;
+        List<String> args = new ArrayList<>(List.of(projectRoot.toString(), "--since", ref));
+        args.addAll(List.of(extraArgs));
 
         try (PrintStream out = new PrintStream(output, true, StandardCharsets.UTF_8);
              PrintStream err = new PrintStream(errors, true, StandardCharsets.UTF_8)) {
 
             exitCode = Main.run(
-                    new String[]{projectRoot.toString(), "--since", ref},
+                    args.toArray(String[]::new),
                     out, err
             );
         }

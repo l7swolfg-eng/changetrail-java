@@ -8,13 +8,16 @@ public final class CliOptionsParser {
 
     public static final String USAGE =
             "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
-                    + " [--resolver regex|javaparser]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
                     + System.lineSeparator()
                     + "       ChangeTrail <project-directory> --since <ref>"
-                    + " [--resolver regex|javaparser]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
                     + System.lineSeparator()
                     + "       --resolver may appear anywhere after the project directory"
-                    + " (default: javaparser)";
+                    + " (default: javaparser)"
+                    + System.lineSeparator()
+                    + "       --format may appear anywhere after the project directory"
+                    + " (default: text)";
 
     private CliOptionsParser() {
     }
@@ -28,6 +31,8 @@ public final class CliOptionsParser {
         String sinceRef = null;
         CliOptions.Resolver resolver = CliOptions.Resolver.JAVAPARSER;
         boolean resolverSpecified = false;
+        CliOptions.Format format = CliOptions.Format.TEXT;
+        boolean formatSpecified = false;
 
         // Consume each flag and its value, leaving positional files in order.
         for (int i = 1; i < args.length; i++) {
@@ -52,6 +57,16 @@ public final class CliOptionsParser {
                     resolverSpecified = true;
                 }
 
+                case "--format" -> {
+                    if (formatSpecified) {
+                        throw new IllegalArgumentException("Duplicate --format");
+                    }
+
+                    String value = requireValue(args, ++i, "--format");
+                    format = parseFormat(value);
+                    formatSpecified = true;
+                }
+
                 default -> {
                     if (argument.startsWith("--")) {
                         throw new IllegalArgumentException("Unknown option: " + argument);
@@ -71,7 +86,7 @@ public final class CliOptionsParser {
         }
 
         return new CliOptions(
-                args[0], changedFiles, Optional.ofNullable(sinceRef), resolver
+                args[0], changedFiles, Optional.ofNullable(sinceRef), resolver, format
         );
     }
 
@@ -88,6 +103,15 @@ public final class CliOptionsParser {
             case "regex" -> CliOptions.Resolver.REGEX;
             case "javaparser" -> CliOptions.Resolver.JAVAPARSER;
             default -> throw new IllegalArgumentException("Unknown resolver: " + value);
+        };
+    }
+
+    private static CliOptions.Format parseFormat(String value) {
+        return switch (value) {
+            case "text" -> CliOptions.Format.TEXT;
+            case "surefire" -> CliOptions.Format.SUREFIRE;
+            case "json" -> CliOptions.Format.JSON;
+            default -> throw new IllegalArgumentException("Unknown format: " + value);
         };
     }
 }
