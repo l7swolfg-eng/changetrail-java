@@ -16,8 +16,13 @@ class ChangedFileValidationTest {
 
     private static final String USAGE =
             "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
+                    + " [--resolver regex|javaparser]"
                     + System.lineSeparator()
-                    + "       ChangeTrail <project-directory> --since <ref>";
+                    + "       ChangeTrail <project-directory> --since <ref>"
+                    + " [--resolver regex|javaparser]"
+                    + System.lineSeparator()
+                    + "       --resolver may appear anywhere after the project directory"
+                    + " (default: javaparser)";
 
     @TempDir
     Path tempDir;
@@ -66,8 +71,8 @@ class ChangedFileValidationTest {
 
     @Test
     void reportsUsageWhenNoChangedFileIsProvided() {
-        assertCliError(
-                USAGE,
+        assertUsageError(
+                "Project directory and change source required",
                 tempDir.toString()
         );
     }
@@ -83,21 +88,35 @@ class ChangedFileValidationTest {
 
     @Test
     void rejectsSinceWithoutRef() {
-        assertCliError(USAGE, tempDir.toString(), "--since");
+        assertUsageError("Missing value for --since", tempDir.toString(), "--since");
     }
 
     @Test
     void rejectsSinceFollowedByExplicitFile() {
-        assertCliError(
-                USAGE, tempDir.toString(), "--since", "main", "Service.java"
+        assertUsageError(
+                "Cannot combine --since with changed files",
+                tempDir.toString(), "--since", "main", "Service.java"
         );
     }
 
     @Test
     void rejectsExplicitFileFollowedBySince() {
-        assertCliError(
-                USAGE, tempDir.toString(), "Service.java", "--since", "main"
+        assertUsageError(
+                "Cannot combine --since with changed files",
+                tempDir.toString(), "Service.java", "--since", "main"
         );
+    }
+
+    @Test
+    void rejectsUnknownResolver() {
+        assertUsageError(
+                "Unknown resolver: unknown",
+                tempDir.toString(), "Service.java", "--resolver", "unknown"
+        );
+    }
+
+    private void assertUsageError(String message, String... args) {
+        assertCliError("Error: " + message + System.lineSeparator() + USAGE, args);
     }
 
     private void assertCliError(

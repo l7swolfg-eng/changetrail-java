@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -17,22 +16,18 @@ public class Main {
 
     public static int run(String[] args, PrintStream out, PrintStream err) {
 
-        if (args.length < 2) {
-            return printUsage(err);
-        }
+        CliOptions options;
 
-        boolean sinceMode = args[1].equals("--since");
-
-        if (sinceMode) {
-            if (args.length != 3 || args[2].isBlank() || args[2].startsWith("-")) {
-                return printUsage(err);
-            }
-        } else if (Arrays.asList(args).subList(1, args.length).contains("--since")) {
-            return printUsage(err);
+        try {
+            options = CliOptionsParser.parse(args);
+        } catch (IllegalArgumentException e) {
+            err.println("Error: " + e.getMessage());
+            err.println(CliOptionsParser.USAGE);
+            return 1;
         }
 
         try {
-            Path projectRoot = Path.of(args[0])
+            Path projectRoot = Path.of(options.projectDirectory())
                     .toAbsolutePath()
                     .normalize();
 
@@ -40,11 +35,7 @@ public class Main {
                 throw new IllegalArgumentException("Invalid project directory");
             }
 
-            ChangeSource changeSource = sinceMode
-                    ? new GitDiffSource(args[2], err)
-                    : new ExplicitFileSource(
-                            Arrays.asList(args).subList(1, args.length)
-                    );
+            ChangeSource changeSource = options.createChangeSource(err);
 
             List<Path> changedFiles = changeSource.getChangedFiles(projectRoot);
 
@@ -59,7 +50,7 @@ public class Main {
 
             // Build the graph once for all changed files.
             DependencyGraph graph =
-                    DependencyGraphBuilder.buildProject(projectRoot);
+                    DependencyGraphBuilder.buildProject(projectRoot, options.createResolver());
 
             Set<Path> affected = new TreeSet<>();
 
@@ -113,14 +104,6 @@ public class Main {
             err.println("Error: " + e.getMessage());
             return 1;
         }
-    }
-
-    private static int printUsage(PrintStream err) {
-        err.println(
-                "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
-        );
-        err.println("       ChangeTrail <project-directory> --since <ref>");
-        return 1;
     }
 
     private static void validateChangedFile(Path projectRoot, Path changedFile) {

@@ -10,7 +10,7 @@ Instead of rerunning every test in a project, ChangeTrail helps developers ident
 - Extracts Java imports and package declarations
 - Builds a directed dependency graph
 - Uses breadth-first search (BFS) to find affected files
-- Detects basic same-package class references
+- Supports JavaParser AST-based and regex-based dependency resolution
 - Identifies affected test-source files in Maven projects
 - Provides a command-line interface for analyzing changes
 - Discovers changed Java files using Git
@@ -21,6 +21,7 @@ Instead of rerunning every test in a project, ChangeTrail helps developers ident
 - Apache Maven
 - JUnit 5
 - Java NIO
+- JavaParser Core 3.26.4
 - Graph algorithms (BFS)
 
 ## How It Works
@@ -34,6 +35,22 @@ For example:
 PaymentService → PaymentProcessor → OrderService → OrderServiceTest
 
 If PaymentService changes, ChangeTrail traverses the graph to identify the dependent files and reports OrderServiceTest as a potentially affected test.
+
+### How dependencies are resolved
+
+The default `javaparser` resolver parses Java 21 source into an abstract syntax tree (AST) and collects type references, including generics, inheritance, annotations, object creation, casts, and static qualifiers. It resolves names against the project's own class index without a full symbol solver.
+
+Resolution considers:
+
+1. Fully qualified names, including nested-class prefixes.
+2. Single-type imports, which shadow classes with the same simple name in the current package.
+3. Classes in the same package.
+4. On-demand (wildcard) imports, retaining all plausible matches.
+5. Static imports, which add a dependency on their owning class.
+
+External types are ignored when they are not in the project index; java.lang is not analyzed. ChangeTrail prefers false positives to false negatives: an extra selected test is less harmful than missing a broken test.
+
+The `regex` resolver uses exact imports and basic same-package text matching. It is also used as a per-file fallback when JavaParser cannot parse a source file.
 
 ## Getting Started
 
@@ -51,17 +68,19 @@ Clone the repository and run:
 mvn clean test
 ```
 
-Then compile:
+Then compile and copy the runtime dependencies:
 
 ```bash
-mvn compile
+mvn compile dependency:copy-dependencies -DincludeScope=runtime
 ```
+
+The JavaParser dependency is required on the runtime classpath for the default resolver.
 
 ### Run
 
 ```bash
-java -cp target/classes dev.changetrail.Main \
-  <project-directory> <changed-file> [<changed-file>...]
+java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+  <project-directory> <changed-file> [<changed-file>...] [--resolver regex|javaparser]
 ```
 
 Specify one or more changed Java files. Each path can be relative to the specified project directory or absolute. Affected files and tests are combined without duplicates.
@@ -69,8 +88,8 @@ Specify one or more changed Java files. Each path can be relative to the specifi
 Alternatively, discover changed files using Git:
 
 ```bash
-java -cp target/classes dev.changetrail.Main \
-  <project-directory> --since <ref>
+java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+  <project-directory> --since <ref> [--resolver regex|javaparser]
 ```
 
 The ref can be a branch, tag, or commit. ChangeTrail compares the working tree with the merge base of the ref and HEAD, including committed, staged, and unstaged tracked changes. Untracked files are not included until staged.
@@ -79,6 +98,10 @@ Only non-deleted Java files under `src/main/java` or `src/test/java` are analyze
 
 The `--since` flag cannot be combined with explicit changed-file arguments.
 
+Use `--resolver javaparser` (the default) for AST-based analysis or `--resolver regex` for the original lightweight analysis. The option and its value may appear anywhere after the project directory, including between changed-file arguments.
+
+The commands below use the macOS/Linux classpath separator (`:`). On Windows, use `;` instead.
+
 ### Example
 
 The repository includes a sample Java project under `examples/shop-demo`.
@@ -86,7 +109,7 @@ The repository includes a sample Java project under `examples/shop-demo`.
 Run:
 
 ```bash
-java -cp target/classes dev.changetrail.Main \
+java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
   examples/shop-demo \
   src/main/java/com/shop/payments/PaymentService.java
 ```
@@ -113,7 +136,7 @@ Total affected tests: 1
 To analyze multiple changed files, run:
 
 ```bash
-java -cp target/classes dev.changetrail.Main \
+java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
   examples/shop-demo \
   src/main/java/com/shop/payments/PaymentService.java \
   src/main/java/com/shop/payments/PaymentProcessor.java
@@ -121,10 +144,18 @@ java -cp target/classes dev.changetrail.Main \
 
 Both changed files are listed, and `OrderServiceTest.java` is reported only once.
 
+To select the regex resolver explicitly, run:
+
+```bash
+java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
+  examples/shop-demo --resolver regex \
+  src/main/java/com/shop/payments/PaymentService.java
+```
+
 To discover changes to the example since the branch point with `main`, run:
 
 ```bash
-java -cp target/classes dev.changetrail.Main \
+java -cp "target/classes:target/dependency/*" dev.changetrail.Main \
   examples/shop-demo --since main
 ```
 
@@ -143,6 +174,8 @@ Tests cover:
 - Test file identification
 - End-to-end test impact analysis
 - Git-based change discovery and CLI error handling
+- CLI option parsing and resolver selection
+- Comparison of AST-based and regex-based resolution
 
 Run all tests using:
 
@@ -157,14 +190,12 @@ ChangeTrail is a lightweight static analysis tool, not a full Java compiler or t
 Current limitations include:
 
 - Only conventional Maven source directories are supported.
-- Import analysis uses simple line-based parsing.
-- Same-package references use text matching, which can produce false positives.
-- Some dependencies, including wildcard imports, inheritance, and dynamically resolved references, may be missed.
+- Regex mode uses line-based import parsing and same-package text matching.
+- JavaParser mode uses project-only name lookup rather than complete Java semantic resolution and may produce false positives or miss dynamically resolved dependencies.
 - Results identify potentially affected test-source files; tests are not executed automatically.
 
 ## Future Improvements
 
-- Use JavaParser for more accurate source analysis
 - Support additional Maven modules and source roots
 - Export dependency graphs for visualization
 - Improve test selection accuracy
