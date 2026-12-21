@@ -45,10 +45,11 @@ public record CliOptions(
         };
     }
 
+    public AnalysisOptions analysisOptions() {
+        return new AnalysisOptions(resolver, ignoreGlobs, noFallback);
+    }
+
     public DependencyResolver createResolver() {
-        return switch (resolver) {
-            case REGEX -> new RegexResolver();
-            case JAVAPARSER -> new JavaParserResolver();
-        };
+        return analysisOptions().createResolver();
     }
 }
