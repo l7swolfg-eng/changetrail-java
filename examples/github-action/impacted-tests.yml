@@ -1,0 +1,63 @@
+name: Impacted tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  impacted-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Fetch the target project and all branch history for merge-base analysis.
+      - name: Check out project
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Obtain ChangeTrail separately so its sources are not part of the target project.
+      - name: Check out ChangeTrail
+        uses: actions/checkout@v5
+        with:
+          repository: l7swolfg-eng/changetrail-java
+          path: .changetrail-tool
+          persist-credentials: false
+          # For reproducible builds, set ref to a trusted tag or commit SHA.
+
+      # Use JDK 21 and cache Maven dependencies for both checked-out projects.
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            pom.xml
+            .changetrail-tool/pom.xml
+
+      # Package the tool; its own tests are run by ChangeTrail's CI workflow.
+      - name: Build ChangeTrail
+        working-directory: .changetrail-tool
+        run: mvn -B -DskipTests package
+
+      # Compare against the PR base branch, then run only the selected tests.
+      - name: Run impacted tests
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+
+          # Preserve a nonzero ChangeTrail exit code rather than silently skipping tests.
+          selection=$(java -jar .changetrail-tool/target/changetrail.jar . \
+            --since "origin/${BASE_REF}" --format surefire)
+
+          if [[ -n "$selection" ]]; then
+            echo "Selected tests: $selection"
+            mvn -B test "$selection" -Dsurefire.failIfNoSpecifiedTests=false
+          else
+            echo "No affected tests"
+          fi

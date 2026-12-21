@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out ChangeTrail
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B package
+
+      - name: Upload executable JAR
+        uses: actions/upload-artifact@v6
+        with:
+          name: changetrail
+          path: target/changetrail.jar
+          if-no-files-found: error

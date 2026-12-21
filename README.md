@@ -1,5 +1,7 @@
 # ChangeTrail
 
+[![CI](https://github.com/l7swolfg-eng/changetrail-java/actions/workflows/ci.yml/badge.svg)](https://github.com/l7swolfg-eng/changetrail-java/actions/workflows/ci.yml)
+
 ChangeTrail is a Java command-line tool that analyzes source code dependencies to identify which test files may be affected by a code change.
 
 Instead of rerunning every test in a project, ChangeTrail helps developers identify potentially relevant tests by tracing dependencies between Java classes.
@@ -252,6 +254,18 @@ Output:
 ```
 
 JSON uses project-relative paths with forward slashes and reports the selected resolver. Empty file lists are JSON arrays (`[]`). The `runAll` flag indicates a safety fallback and `fallbackReasons` explains why it was triggered. When fallback is disabled or unnecessary, these fields are `false` and `[]`. In both Surefire and JSON modes, informational notes and errors go to standard error, leaving standard output available for automation.
+
+## Using in CI
+
+ChangeTrail's [CI workflow](.github/workflows/ci.yml) runs on pushes and pull requests. It builds and tests the project with Temurin JDK 21, caches Maven dependencies, and uploads `target/changetrail.jar` as a build artifact.
+
+To use ChangeTrail in another single-module Maven project, copy the [example impacted-tests workflow](examples/github-action/impacted-tests.yml) to `.github/workflows/impacted-tests.yml` in that project's repository. The example checks out ChangeTrail separately from `l7swolfg-eng/changetrail-java` and packages its executable JAR. For reproducibility, pin that checkout to a trusted release tag or commit SHA containing the features used by the example.
+
+The target project is checked out with `fetch-depth: 0`. GitHub Actions normally uses a shallow checkout, which may omit the commits and remote branch reference needed to determine the merge base. Fetching the full history lets ChangeTrail compare the pull request's working tree with the common ancestor of its base branch.
+
+The example passes the PR base branch (GitHub's `github.base_ref`) to `--since origin/<base-branch>` and requests Surefire output. It runs `mvn -B test "$selection" -Dsurefire.failIfNoSpecifiedTests=false` when ChangeTrail returns a non-empty selection, and logs "No affected tests" when the successful analysis returns nothing. A failed ChangeTrail analysis or Maven command fails the workflow rather than silently skipping tests.
+
+The safety fallback stays enabled, so non-ignored configuration changes or deleted files select all tests. Static analysis is not a guarantee that every failure is detected; retain full-suite testing where appropriate.
 
 ## Testing
 
