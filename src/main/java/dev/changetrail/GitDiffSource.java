@@ -1,7 +1,6 @@
 package dev.changetrail;
 
 import java.io.IOException;
-import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
@@ -14,44 +13,49 @@ public class GitDiffSource implements ChangeSource {
     private static final long TIMEOUT_SECONDS = 10;
 
     private final String ref;
-    private final PrintStream err;
 
-    public GitDiffSource(String ref, PrintStream err) {
+    public GitDiffSource(String ref) {
         if (ref.isBlank() || ref.startsWith("-")) {
             throw new IllegalArgumentException("Invalid Git ref: " + ref);
         }
 
         this.ref = ref;
-        this.err = err;
     }
 
     @Override
-    public List<Path> getChangedFiles(Path projectRoot) throws IOException {
+    public ChangeSet getChangedFiles(Path projectRoot) throws IOException {
         Path root = projectRoot.toAbsolutePath().normalize();
-        Path mainRoot = root.resolve("src/main/java");
-        Path testRoot = root.resolve("src/test/java");
+        Set<Path> javaFiles = new LinkedHashSet<>();
+        Set<Path> otherFiles = new LinkedHashSet<>();
+        Set<Path> deletedFiles = new LinkedHashSet<>();
 
-        Set<Path> changedFiles = new LinkedHashSet<>();
+        String diff = runDiff(root);
 
-        // NUL separators preserve paths containing spaces or newlines.
-        for (String name : runDiff(root).split("\0")) {
-            if (name.isEmpty()) {
-                continue;
+        if (!diff.isEmpty()) {
+            // Status/path pairs preserve deletions and filenames with whitespace.
+            String[] entries = diff.split("\0");
+
+            if (entries.length % 2 != 0) {
+                throw new IOException("Unexpected Git diff output");
             }
 
-            Path file = root.resolve(name).normalize();
+            for (int i = 0; i < entries.length; i += 2) {
+                String status = entries[i];
+                Path file = root.resolve(entries[i + 1]).normalize();
 
-            if (!file.toString().endsWith(".java")) {
-                err.println("Note: Skipping non-Java file: " + name);
-            } else if (!file.startsWith(mainRoot) && !file.startsWith(testRoot)) {
-                err.println("Note: Skipping file outside Maven Java source directories: "
-                        + name);
-            } else {
-                changedFiles.add(file);
+                if (status.equals("D")) {
+                    deletedFiles.add(file);
+                } else if (ChangeSet.isAnalyzableJavaFile(root, file)) {
+                    javaFiles.add(file);
+                } else {
+                    otherFiles.add(file);
+                }
             }
         }
 
-        return List.copyOf(changedFiles);
+        return new ChangeSet(
+                List.copyOf(javaFiles), List.copyOf(otherFiles), List.copyOf(deletedFiles)
+        );
     }
 
     private String runDiff(Path projectRoot) throws IOException {
@@ -68,8 +72,9 @@ public class GitDiffSource implements ChangeSource {
 
         return runGit(
                 projectRoot,
-                List.of("git", "diff", "--name-only", "--relative",
-                        "--diff-filter=d", "-z", "--merge-base", ref, "--"),
+                // A rename removes the old path, so treat it as a deletion and an addition.
+                List.of("git", "diff", "--name-status", "--relative",
+                        "--no-renames", "-z", "--merge-base", ref, "--"),
                 "Git diff failed for ref '" + ref + "'"
         );
     }

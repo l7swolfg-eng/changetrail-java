@@ -20,6 +20,9 @@ public class SurefireFormatter implements OutputFormatter {
         // Empty output lets the caller skip Maven when no tests are selected.
         if (!tests.isEmpty()) {
             out.println("-Dtest=" + String.join(",", tests));
+        } else if (result.runAll()) {
+            // An empty selection means skip; force Maven to run even if no files were found.
+            out.println("-Dtest=*");
         }
     }
 

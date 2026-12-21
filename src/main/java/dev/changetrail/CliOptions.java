@@ -1,6 +1,5 @@
 package dev.changetrail;
 
-import java.io.PrintStream;
 import java.util.List;
 import java.util.Optional;
 
@@ -9,7 +8,9 @@ public record CliOptions(
         List<String> changedFiles,
         Optional<String> sinceRef,
         Resolver resolver,
-        Format format
+        Format format,
+        boolean noFallback,
+        List<String> ignoreGlobs
 ) {
 
     public enum Resolver {
@@ -25,11 +26,12 @@ public record CliOptions(
 
     public CliOptions {
         changedFiles = List.copyOf(changedFiles);
+        ignoreGlobs = List.copyOf(ignoreGlobs);
     }
 
-    public ChangeSource createChangeSource(PrintStream err) {
+    public ChangeSource createChangeSource() {
         if (sinceRef.isPresent()) {
-            return new GitDiffSource(sinceRef.get(), err);
+            return new GitDiffSource(sinceRef.get());
         }
 
         return new ExplicitFileSource(changedFiles);

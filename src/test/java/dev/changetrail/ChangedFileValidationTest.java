@@ -16,16 +16,20 @@ class ChangedFileValidationTest {
 
     private static final String USAGE =
             "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
-                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json] [--no-fallback] [--ignore <glob>]..."
                     + System.lineSeparator()
                     + "       ChangeTrail <project-directory> --since <ref>"
-                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json] [--no-fallback] [--ignore <glob>]..."
                     + System.lineSeparator()
                     + "       --resolver may appear anywhere after the project directory"
                     + " (default: javaparser)"
                     + System.lineSeparator()
                     + "       --format may appear anywhere after the project directory"
-                    + " (default: text)";
+                    + " (default: text)"
+                    + System.lineSeparator()
+                    + "       --no-fallback ignores other and deleted files"
+                    + System.lineSeparator()
+                    + "       --ignore <glob> adds a project-relative ignore pattern (repeatable)";
 
     @TempDir
     Path tempDir;
@@ -49,26 +53,28 @@ class ChangedFileValidationTest {
     }
 
     @Test
-    void reportsNonJavaFile() throws IOException {
-        Path file = Files.createFile(tempDir.resolve("pom.xml"));
-
+    void reportsMissingNonJavaFile() {
         assertCliError(
-                "Error: Invalid Java file: pom.xml",
-                tempDir.toString(),
-                file.toString()
+                "Error: Invalid file: pom.xml",
+                tempDir.toString(), "pom.xml"
         );
     }
 
     @Test
-    void reportsJavaFileOutsideMavenSourceDirectories() throws IOException {
-        Path projectRoot = Files.createDirectory(tempDir.resolve("project"));
-        Path file = Files.createFile(tempDir.resolve("Outside.java"));
+    void rejectsMissingFileEvenWithNoFallback() {
+        assertCliError(
+                "Error: Invalid file: pom.xml",
+                tempDir.toString(), "pom.xml", "--no-fallback"
+        );
+    }
+
+    @Test
+    void rejectsDirectoryInsteadOfFile() throws IOException {
+        Files.createDirectory(tempDir.resolve("resources"));
 
         assertCliError(
-                "Error: Changed file must be inside a Maven Java source directory: "
-                        + projectRoot.relativize(file),
-                projectRoot.toString(),
-                file.toString()
+                "Error: Invalid file: resources",
+                tempDir.toString(), "resources"
         );
     }
 
@@ -124,6 +130,25 @@ class ChangedFileValidationTest {
                 "Unknown format: unknown",
                 tempDir.toString(), "Service.java", "--format", "unknown"
         );
+    }
+
+    @Test
+    void rejectsMissingIgnorePattern() {
+        assertUsageError("Missing value for --ignore", tempDir.toString(),
+                "README.md", "--ignore");
+    }
+
+    @Test
+    void rejectsInvalidIgnorePattern() {
+        assertUsageError("Invalid ignore glob: [", tempDir.toString(),
+                "README.md", "--ignore", "[");
+    }
+
+    @Test
+    void rejectsMissingExplicitFileEvenWhenItMatchesIgnoreRules() {
+        assertCliError("Error: Invalid file: README.md", tempDir.toString(), "README.md");
+        assertCliError("Error: Invalid file: config.yml", tempDir.toString(),
+                "config.yml", "--ignore", "*.yml");
     }
 
     private void assertUsageError(String message, String... args) {

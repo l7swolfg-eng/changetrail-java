@@ -7,7 +7,7 @@ public class TextFormatter implements OutputFormatter {
 
     @Override
     public void format(AnalysisResult result, PrintStream out) {
-        if (result.changedFiles().isEmpty()) {
+        if (result.changedFiles().isEmpty() && !result.runAll()) {
             out.println("No Java files changed.");
             return;
         }
@@ -19,6 +19,10 @@ public class TextFormatter implements OutputFormatter {
 
         for (Path file : result.changedFiles()) {
             out.println("  " + file);
+        }
+
+        if (result.runAll()) {
+            out.println("\nRunning all tests: " + String.join("; ", result.fallbackReasons()));
         }
 
         out.println("\nAffected files:");

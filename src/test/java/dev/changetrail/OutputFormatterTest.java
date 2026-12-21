@@ -22,7 +22,7 @@ class OutputFormatterTest {
     void textPreservesTheExistingReport() {
         AnalysisResult result = new AnalysisResult(
                 List.of(SERVICE), List.of(ORDER, TEST), List.of(TEST),
-                CliOptions.Resolver.JAVAPARSER
+                CliOptions.Resolver.JAVAPARSER, false, List.of(), List.of()
         );
         String nl = System.lineSeparator();
 
@@ -42,7 +42,7 @@ class OutputFormatterTest {
     @Test
     void textHandlesMultipleChangesWithNoAffectedTests() {
         AnalysisResult result = new AnalysisResult(
-                List.of(SERVICE, ORDER), List.of(), List.of(), CliOptions.Resolver.REGEX
+                List.of(SERVICE, ORDER), List.of(), List.of(), CliOptions.Resolver.REGEX, false, List.of(), List.of()
         );
 
         assertEquals(List.of(
@@ -65,7 +65,7 @@ class OutputFormatterTest {
         Path defaultTest = Path.of("src/test/java/DefaultTest.java");
         AnalysisResult result = new AnalysisResult(
                 List.of(SERVICE), List.of(TEST, otherTest, defaultTest),
-                List.of(TEST, otherTest, defaultTest), CliOptions.Resolver.JAVAPARSER
+                List.of(TEST, otherTest, defaultTest), CliOptions.Resolver.JAVAPARSER, false, List.of(), List.of()
         );
 
         assertEquals("-Dtest=DefaultTest,com.other.OrderTest,com.shop.OrderTest"
@@ -76,7 +76,7 @@ class OutputFormatterTest {
     @Test
     void surefirePrintsNothingWhenNoTestsAreAffected() {
         AnalysisResult result = new AnalysisResult(
-                List.of(SERVICE), List.of(ORDER), List.of(), CliOptions.Resolver.REGEX
+                List.of(SERVICE), List.of(ORDER), List.of(), CliOptions.Resolver.REGEX, false, List.of(), List.of()
         );
 
         assertEquals("", format(new SurefireFormatter(), result));
@@ -87,7 +87,7 @@ class OutputFormatterTest {
     void jsonReportsRelativePathsAndSelectedResolver() {
         AnalysisResult result = new AnalysisResult(
                 List.of(SERVICE), List.of(ORDER, TEST), List.of(TEST),
-                CliOptions.Resolver.REGEX
+                CliOptions.Resolver.REGEX, false, List.of(), List.of()
         );
 
         assertEquals(lines(
@@ -95,7 +95,10 @@ class OutputFormatterTest {
                 "  \"changedFiles\": [\"src/main/java/com/shop/Service.java\"],",
                 "  \"affectedFiles\": [\"src/main/java/com/shop/Order.java\", \"src/test/java/com/shop/OrderTest.java\"],",
                 "  \"affectedTests\": [\"src/test/java/com/shop/OrderTest.java\"],",
-                "  \"resolver\": \"regex\"",
+                "  \"resolver\": \"regex\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": []",
                 "}"
         ), format(new JsonFormatter(), result));
     }
@@ -103,7 +106,7 @@ class OutputFormatterTest {
     @Test
     void jsonReportsEmptyTestsAndEmptyChangesAsArrays() {
         AnalysisResult result = new AnalysisResult(
-                List.of(SERVICE), List.of(), List.of(), CliOptions.Resolver.JAVAPARSER
+                List.of(SERVICE), List.of(), List.of(), CliOptions.Resolver.JAVAPARSER, false, List.of(), List.of()
         );
 
         assertEquals(lines(
@@ -111,7 +114,10 @@ class OutputFormatterTest {
                 "  \"changedFiles\": [\"src/main/java/com/shop/Service.java\"],",
                 "  \"affectedFiles\": [],",
                 "  \"affectedTests\": [],",
-                "  \"resolver\": \"javaparser\"",
+                "  \"resolver\": \"javaparser\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": []",
                 "}"
         ), format(new JsonFormatter(), result));
 
@@ -120,7 +126,10 @@ class OutputFormatterTest {
                 "  \"changedFiles\": [],",
                 "  \"affectedFiles\": [],",
                 "  \"affectedTests\": [],",
-                "  \"resolver\": \"javaparser\"",
+                "  \"resolver\": \"javaparser\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": []",
                 "}"
         ), format(new JsonFormatter(), emptyResult()));
     }
@@ -131,7 +140,7 @@ class OutputFormatterTest {
         assumeTrue(File.separatorChar == '/');
         Path unusual = Path.of("src/main/java/A\"B\\C\t\n" + (char) 31 + ".java");
         AnalysisResult result = new AnalysisResult(
-                List.of(unusual), List.of(), List.of(), CliOptions.Resolver.JAVAPARSER
+                List.of(unusual), List.of(), List.of(), CliOptions.Resolver.JAVAPARSER, false, List.of(), List.of()
         );
 
         assertEquals(lines(
@@ -139,7 +148,10 @@ class OutputFormatterTest {
                 "  \"changedFiles\": [\"src/main/java/A\\\"B\\\\C\\t\\n\\u001f.java\"],",
                 "  \"affectedFiles\": [],",
                 "  \"affectedTests\": [],",
-                "  \"resolver\": \"javaparser\"",
+                "  \"resolver\": \"javaparser\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": []",
                 "}"
         ), format(new JsonFormatter(), result));
     }
@@ -153,9 +165,55 @@ class OutputFormatterTest {
         assertEquals("[]", JsonWriter.array(List.of()));
     }
 
+    @Test
+    void textReportsFallbackReasonsAndSurefireListsAllTests() {
+        Path otherTest = Path.of("src/test/java/another/OtherTest.java");
+        AnalysisResult result = new AnalysisResult(
+                List.of(Path.of("pom.xml")), List.of(TEST, otherTest), List.of(TEST, otherTest),
+                CliOptions.Resolver.JAVAPARSER, true,
+                List.of("pom.xml changed", "deleted: src/main/java/Old.java"), List.of()
+        );
+
+        assertTrue(format(new TextFormatter(), result).contains(
+                "Running all tests: pom.xml changed; deleted: src/main/java/Old.java"
+        ));
+        assertEquals("-Dtest=another.OtherTest,com.shop.OrderTest" + System.lineSeparator(),
+                format(new SurefireFormatter(), result));
+    }
+
+    @Test
+    void surefireNeverReturnsEmptyOutputInRunAllMode() {
+        AnalysisResult result = new AnalysisResult(
+                List.of(Path.of("pom.xml")), List.of(), List.of(),
+                CliOptions.Resolver.JAVAPARSER, true, List.of("pom.xml changed"), List.of()
+        );
+
+        assertEquals("-Dtest=*" + System.lineSeparator(), format(new SurefireFormatter(), result));
+    }
+
+    @Test
+    void jsonReportsAndEscapesFallbackReasons() {
+        AnalysisResult result = new AnalysisResult(
+                List.of(Path.of("pom.xml")), List.of(TEST), List.of(TEST),
+                CliOptions.Resolver.REGEX, true, List.of("pom.xml changed", "a\"b\\c changed"), List.of()
+        );
+
+        assertEquals(lines(
+                "{",
+                "  \"changedFiles\": [\"pom.xml\"],",
+                "  \"affectedFiles\": [\"src/test/java/com/shop/OrderTest.java\"],",
+                "  \"affectedTests\": [\"src/test/java/com/shop/OrderTest.java\"],",
+                "  \"resolver\": \"regex\",",
+                "  \"runAll\": true,",
+                "  \"fallbackReasons\": [\"pom.xml changed\", \"a\\\"b\\\\c changed\"],",
+                "  \"ignoredFiles\": []",
+                "}"
+        ), format(new JsonFormatter(), result));
+    }
+
     private AnalysisResult emptyResult() {
         return new AnalysisResult(
-                List.of(), List.of(), List.of(), CliOptions.Resolver.JAVAPARSER
+                List.of(), List.of(), List.of(), CliOptions.Resolver.JAVAPARSER, false, List.of(), List.of()
         );
     }
 

@@ -87,41 +87,89 @@ class GitDiffSourceTest {
     }
 
     @Test
-    void excludesDeletedFiles() throws Exception {
+    void categorizesDeletedClassesAndSelectsAllRemainingTests() throws Exception {
         initRepo();
         Path deleted = write("src/main/java/Deleted.java", "class Deleted {}");
-        write("src/main/java/Service.java", "class Service {}");
+        Path service = write("src/main/java/Service.java", "class Service {}");
+        write("src/test/java/ServiceTest.java", "class ServiceTest { Service value; }");
+        write("src/test/java/UnrelatedTest.java", "class UnrelatedTest {}");
+        Path deletedTest = write("src/test/java/DeletedTest.java", "class DeletedTest {}");
         startFeatureBranch();
 
         Files.delete(deleted);
+        Files.delete(deletedTest);
         write("src/main/java/Service.java", "class Service { int value; }");
 
-        CliResult result = runSince(tempDir, "base");
+        assertEquals(new ChangeSet(
+                List.of(service), List.of(), List.of(deleted, deletedTest)
+        ), new GitDiffSource("base").getChangedFiles(tempDir));
 
-        assertChangedFiles(result, "src/main/java/Service.java");
-        assertFalse(result.output().contains("Deleted.java"));
-        assertEquals("", result.errors());
+        CliResult result = runSince(tempDir, "base", "--format", "surefire");
+
+        assertEquals(0, result.exitCode());
+        assertEquals("-Dtest=ServiceTest,UnrelatedTest" + System.lineSeparator(), result.output());
+        assertTrue(result.errors().contains("deleted: src/main/java/Deleted.java"));
+        assertTrue(result.errors().contains("deleted: src/test/java/DeletedTest.java"));
+
+        CliResult ignored = runSince(tempDir, "base", "--no-fallback", "--format", "surefire");
+
+        assertEquals(0, ignored.exitCode());
+        assertEquals("-Dtest=ServiceTest" + System.lineSeparator(), ignored.output());
+        assertTrue(ignored.errors().contains("Ignoring change (--no-fallback): deleted: src/main/java/Deleted.java"));
     }
 
     @Test
-    void skipsNonJavaFilesAndFilesOutsideMavenSourceDirectories() throws Exception {
+    void categorizesOtherFilesAndJavaFilesOutsideMavenSourceDirectories() throws Exception {
         initRepo();
-        write("src/main/java/Service.java", "class Service {}");
-        write("pom.xml", "<project/>");
-        write("Other.java", "class Other {}");
+        Path java = write("src/main/java/Service.java", "class Service {}");
+        Path pom = write("pom.xml", "<project/>");
+        Path other = write("Other.java", "class Other {}");
         startFeatureBranch();
 
         write("src/main/java/Service.java", "class Service { int value; }");
         write("pom.xml", "<project>changed</project>");
         write("Other.java", "class Other { int value; }");
 
-        CliResult result = runSince(tempDir, "base");
+        assertEquals(new ChangeSet(
+                List.of(java), List.of(other, pom), List.of()
+        ), new GitDiffSource("base").getChangedFiles(tempDir));
+
+        CliResult result = runSince(tempDir, "base", "--no-fallback");
 
         assertChangedFiles(result, "src/main/java/Service.java");
-        assertTrue(result.errors().contains("Note: Skipping non-Java file: pom.xml"));
-        assertTrue(result.errors().contains(
-                "Note: Skipping file outside Maven Java source directories: Other.java"
-        ));
+        assertTrue(result.errors().contains("Ignoring change (--no-fallback): pom.xml changed"));
+        assertTrue(result.errors().contains("Ignoring change (--no-fallback): Other.java changed"));
+    }
+
+    @Test
+    void treatsRenameAsDeletionAndAddition() throws Exception {
+        initRepo();
+        Path original = write("src/main/java/Old.java", "class Old {}");
+        startFeatureBranch();
+
+        git("mv", "src/main/java/Old.java", "src/main/java/Renamed.java");
+
+        assertEquals(new ChangeSet(
+                List.of(tempDir.resolve("src/main/java/Renamed.java")),
+                List.of(), List.of(original)
+        ), new GitDiffSource("base").getChangedFiles(tempDir));
+
+        CliResult result = runSince(tempDir, "base");
+        assertEquals(0, result.exitCode());
+        assertTrue(result.output().contains("Running all tests: deleted: src/main/java/Old.java"));
+    }
+
+    @Test
+    void detectsStagedDeletionEvenIfFileWasRecreatedUntracked() throws Exception {
+        initRepo();
+        Path deleted = write("src/main/java/Old.java", "class Old {}");
+        startFeatureBranch();
+
+        git("rm", "src/main/java/Old.java");
+        write("src/main/java/Old.java", "class Old {}");
+
+        assertEquals(new ChangeSet(List.of(), List.of(), List.of(deleted)),
+                new GitDiffSource("base").getChangedFiles(tempDir));
     }
 
     @Test
@@ -135,14 +183,8 @@ class GitDiffSourceTest {
         write("other/src/main/java/Other.java", "class Other { int value; }");
 
         Path projectRoot = tempDir.resolve("app");
-        ByteArrayOutputStream errors = new ByteArrayOutputStream();
-
-        try (PrintStream err = new PrintStream(errors, true, StandardCharsets.UTF_8)) {
-            ChangeSource source = new GitDiffSource("base", err);
-            assertEquals(List.of(service), source.getChangedFiles(projectRoot));
-        }
-
-        assertEquals("", errors.toString(StandardCharsets.UTF_8));
+        assertEquals(new ChangeSet(List.of(service), List.of(), List.of()),
+                new GitDiffSource("base").getChangedFiles(projectRoot));
 
         CliResult result = runSince(projectRoot, "base");
 
@@ -193,18 +235,52 @@ class GitDiffSourceTest {
     }
 
     @Test
-    void succeedsWhenOnlyNonJavaFilesChanged() throws Exception {
+    void readmeOnlyChangeDoesNotRunTests() throws Exception {
         initRepo();
         write("README.md", "Original");
+        write("src/test/java/UnrelatedTest.java", "class UnrelatedTest {}");
         startFeatureBranch();
 
         write("README.md", "Changed");
 
+        CliResult result = runSince(tempDir, "base", "--format", "surefire");
+
+        assertEquals(0, result.exitCode());
+        assertEquals("", result.output());
+        assertTrue(result.errors().contains("Note: Ignoring file: README.md"));
+    }
+
+    @Test
+    void deletedDocumentationDoesNotTriggerFallback() throws Exception {
+        initRepo();
+        Path doc = write("docs/guide.txt", "Original");
+        write("src/test/java/UnrelatedTest.java", "class UnrelatedTest {}");
+        startFeatureBranch();
+
+        Files.delete(doc);
+
+        CliResult result = runSince(tempDir, "base", "--format", "json");
+
+        assertEquals(0, result.exitCode());
+        assertTrue(result.output().contains("\"runAll\": false"));
+        assertTrue(result.output().contains("\"affectedTests\": []"));
+        assertTrue(result.output().contains("\"ignoredFiles\": [\"docs/guide.txt\"]"));
+        assertTrue(result.errors().contains("Note: Ignoring file: docs/guide.txt"));
+    }
+
+    @Test
+    void stillFallsBackWhenOnlyNonIgnoredNonJavaFilesChanged() throws Exception {
+        initRepo();
+        write("pom.xml", "Original");
+        startFeatureBranch();
+
+        write("pom.xml", "Changed");
+
         CliResult result = runSince(tempDir, "base");
 
         assertEquals(0, result.exitCode());
-        assertEquals("No Java files changed.", result.output().strip());
-        assertTrue(result.errors().contains("Note: Skipping non-Java file: README.md"));
+        assertTrue(result.output().contains("Running all tests: pom.xml changed"));
+        assertEquals("", result.errors());
     }
 
     @Test
@@ -213,54 +289,60 @@ class GitDiffSourceTest {
         write("src/main/java/com/shop/Service.java", "package com.shop;\nclass Service {}");
         write("src/test/java/com/shop/ServiceTest.java",
                 "package com.shop;\nclass ServiceTest { Service service; }");
-        write("README.md", "Original");
+        write("pom.xml", "Original");
         startFeatureBranch();
 
         write("src/main/java/com/shop/Service.java",
                 "package com.shop;\nclass Service { int value; }");
-        write("README.md", "Changed");
+        write("pom.xml", "Changed");
 
-        CliResult surefire = runSince(tempDir, "base", "--format", "surefire");
+        CliResult surefire = runSince(tempDir, "base", "--no-fallback", "--format", "surefire");
         assertEquals(0, surefire.exitCode());
         assertEquals("-Dtest=com.shop.ServiceTest" + System.lineSeparator(), surefire.output());
-        assertTrue(surefire.errors().contains("Note: Skipping non-Java file: README.md"));
+        assertTrue(surefire.errors().contains("Note: Ignoring change (--no-fallback): pom.xml changed"));
 
-        CliResult json = runSince(tempDir, "base", "--format", "json");
+        CliResult json = runSince(tempDir, "base", "--no-fallback", "--format", "json");
         assertEquals(0, json.exitCode());
         assertEquals(List.of(
                 "{",
                 "  \"changedFiles\": [\"src/main/java/com/shop/Service.java\"],",
                 "  \"affectedFiles\": [\"src/test/java/com/shop/ServiceTest.java\"],",
                 "  \"affectedTests\": [\"src/test/java/com/shop/ServiceTest.java\"],",
-                "  \"resolver\": \"javaparser\"",
+                "  \"resolver\": \"javaparser\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": [\"pom.xml\"]",
                 "}"
         ), json.output().lines().toList());
-        assertTrue(json.errors().contains("Note: Skipping non-Java file: README.md"));
+        assertTrue(json.errors().contains("Note: Ignoring change (--no-fallback): pom.xml changed"));
     }
 
     @Test
     void machineFormatsHandleOnlyNonJavaChanges() throws Exception {
         initRepo();
-        write("README.md", "Original");
+        write("pom.xml", "Original");
         startFeatureBranch();
-        write("README.md", "Changed");
+        write("pom.xml", "Changed");
 
-        CliResult surefire = runSince(tempDir, "base", "--format", "surefire");
+        CliResult surefire = runSince(tempDir, "base", "--no-fallback", "--format", "surefire");
         assertEquals(0, surefire.exitCode());
         assertEquals("", surefire.output());
-        assertTrue(surefire.errors().contains("Note: Skipping non-Java file: README.md"));
+        assertTrue(surefire.errors().contains("Note: Ignoring change (--no-fallback): pom.xml changed"));
 
-        CliResult json = runSince(tempDir, "base", "--format", "json");
+        CliResult json = runSince(tempDir, "base", "--no-fallback", "--format", "json");
         assertEquals(0, json.exitCode());
         assertEquals(List.of(
                 "{",
                 "  \"changedFiles\": [],",
                 "  \"affectedFiles\": [],",
                 "  \"affectedTests\": [],",
-                "  \"resolver\": \"javaparser\"",
+                "  \"resolver\": \"javaparser\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": [\"pom.xml\"]",
                 "}"
         ), json.output().lines().toList());
-        assertTrue(json.errors().contains("Note: Skipping non-Java file: README.md"));
+        assertTrue(json.errors().contains("Note: Ignoring change (--no-fallback): pom.xml changed"));
     }
 
     private void initRepo() throws Exception {

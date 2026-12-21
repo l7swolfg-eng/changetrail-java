@@ -8,16 +8,20 @@ public final class CliOptionsParser {
 
     public static final String USAGE =
             "Usage: ChangeTrail <project-directory> <changed-file> [<changed-file>...]"
-                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json] [--no-fallback] [--ignore <glob>]..."
                     + System.lineSeparator()
                     + "       ChangeTrail <project-directory> --since <ref>"
-                    + " [--resolver regex|javaparser] [--format text|surefire|json]"
+                    + " [--resolver regex|javaparser] [--format text|surefire|json] [--no-fallback] [--ignore <glob>]..."
                     + System.lineSeparator()
                     + "       --resolver may appear anywhere after the project directory"
                     + " (default: javaparser)"
                     + System.lineSeparator()
                     + "       --format may appear anywhere after the project directory"
-                    + " (default: text)";
+                    + " (default: text)"
+                    + System.lineSeparator()
+                    + "       --no-fallback ignores other and deleted files"
+                    + System.lineSeparator()
+                    + "       --ignore <glob> adds a project-relative ignore pattern (repeatable)";
 
     private CliOptionsParser() {
     }
@@ -33,6 +37,8 @@ public final class CliOptionsParser {
         boolean resolverSpecified = false;
         CliOptions.Format format = CliOptions.Format.TEXT;
         boolean formatSpecified = false;
+        boolean noFallback = false;
+        List<String> ignoreGlobs = new ArrayList<>();
 
         // Consume each flag and its value, leaving positional files in order.
         for (int i = 1; i < args.length; i++) {
@@ -67,6 +73,20 @@ public final class CliOptionsParser {
                     formatSpecified = true;
                 }
 
+                case "--no-fallback" -> {
+                    if (noFallback) {
+                        throw new IllegalArgumentException("Duplicate --no-fallback");
+                    }
+
+                    noFallback = true;
+                }
+
+                case "--ignore" -> {
+                    String glob = requireValue(args, ++i, "--ignore");
+                    IgnoreRules.compileGlob(glob);
+                    ignoreGlobs.add(glob);
+                }
+
                 default -> {
                     if (argument.startsWith("--")) {
                         throw new IllegalArgumentException("Unknown option: " + argument);
@@ -86,7 +106,7 @@ public final class CliOptionsParser {
         }
 
         return new CliOptions(
-                args[0], changedFiles, Optional.ofNullable(sinceRef), resolver, format
+                args[0], changedFiles, Optional.ofNullable(sinceRef), resolver, format, noFallback, ignoreGlobs
         );
     }
 

@@ -51,7 +51,10 @@ class OutputFormatIntegrationTest {
                 "  \"changedFiles\": [\"" + SERVICE + "\"],",
                 "  \"affectedFiles\": [\"" + TEST + "\"],",
                 "  \"affectedTests\": [\"" + TEST + "\"],",
-                "  \"resolver\": \"regex\"",
+                "  \"resolver\": \"regex\",",
+                "  \"runAll\": false,",
+                "  \"fallbackReasons\": [],",
+                "  \"ignoredFiles\": []",
                 "}"
         ), run("--format", "json", SERVICE, "--resolver", "regex").lines().toList());
     }

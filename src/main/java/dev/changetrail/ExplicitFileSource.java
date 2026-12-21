@@ -1,5 +1,6 @@
 package dev.changetrail;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -14,21 +15,31 @@ public class ExplicitFileSource implements ChangeSource {
     }
 
     @Override
-    public List<Path> getChangedFiles(Path projectRoot) {
-        Set<Path> changedFiles = new LinkedHashSet<>();
+    public ChangeSet getChangedFiles(Path projectRoot) {
+        Path root = projectRoot.toAbsolutePath().normalize();
+        Set<Path> javaFiles = new LinkedHashSet<>();
+        Set<Path> otherFiles = new LinkedHashSet<>();
 
         for (String fileName : fileNames) {
-            Path file = Path.of(fileName);
+            Path file = root.resolve(fileName).normalize();
 
-            // Resolve relative paths against the project root.
-            if (!file.isAbsolute()) {
-                file = projectRoot.resolve(file);
+            // Explicit paths must exist; unlike Git, they cannot prove a deletion.
+            if (!Files.isRegularFile(file)) {
+                Path displayPath = root.getRoot().equals(file.getRoot())
+                        ? root.relativize(file) : file;
+                String prefix = file.toString().endsWith(".java")
+                        ? "Invalid Java file: " : "Invalid file: ";
+                throw new IllegalArgumentException(prefix + displayPath);
             }
 
-            changedFiles.add(file.toAbsolutePath().normalize());
+            if (ChangeSet.isAnalyzableJavaFile(root, file)) {
+                javaFiles.add(file);
+            } else {
+                otherFiles.add(file);
+            }
         }
 
-        // Keep the command-line order while removing duplicate paths.
-        return List.copyOf(changedFiles);
+        // Keep input order within each category without duplicate paths.
+        return new ChangeSet(List.copyOf(javaFiles), List.copyOf(otherFiles), List.of());
     }
 }

@@ -15,7 +15,10 @@ public class JsonFormatter implements OutputFormatter {
         out.println("  \"affectedFiles\": " + paths(result.affectedFiles()) + ",");
         out.println("  \"affectedTests\": " + paths(result.affectedTests()) + ",");
         out.println("  \"resolver\": " + JsonWriter.quote(
-                result.resolver().name().toLowerCase(Locale.ROOT)));
+                result.resolver().name().toLowerCase(Locale.ROOT)) + ",");
+        out.println("  \"runAll\": " + result.runAll() + ",");
+        out.println("  \"fallbackReasons\": " + JsonWriter.array(result.fallbackReasons()) + ",");
+        out.println("  \"ignoredFiles\": " + paths(result.ignoredFiles()));
         out.println("}");
     }
 

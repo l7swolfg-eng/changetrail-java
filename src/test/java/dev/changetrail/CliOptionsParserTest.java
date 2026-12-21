@@ -18,6 +18,8 @@ class CliOptionsParserTest {
         assertEquals(Optional.empty(), options.sinceRef());
         assertEquals(CliOptions.Resolver.JAVAPARSER, options.resolver());
         assertEquals(CliOptions.Format.TEXT, options.format());
+        assertFalse(options.noFallback());
+        assertEquals(List.of(), options.ignoreGlobs());
     }
 
     @Test
@@ -29,6 +31,8 @@ class CliOptionsParserTest {
         assertEquals(Optional.of("main"), options.sinceRef());
         assertEquals(CliOptions.Resolver.JAVAPARSER, options.resolver());
         assertEquals(CliOptions.Format.TEXT, options.format());
+        assertFalse(options.noFallback());
+        assertEquals(List.of(), options.ignoreGlobs());
     }
 
     @Test
@@ -38,7 +42,7 @@ class CliOptionsParserTest {
                 List.of("First.java", "Second.java"),
                 Optional.empty(),
                 CliOptions.Resolver.REGEX,
-                CliOptions.Format.TEXT
+                CliOptions.Format.TEXT, false, List.of()
         );
 
         assertEquals(expected, parse(
@@ -61,7 +65,7 @@ class CliOptionsParserTest {
                 List.of(),
                 Optional.of("HEAD~1"),
                 CliOptions.Resolver.REGEX,
-                CliOptions.Format.TEXT
+                CliOptions.Format.TEXT, false, List.of()
         );
 
         assertEquals(expected, parse(
@@ -81,6 +85,8 @@ class CliOptionsParserTest {
 
         assertEquals(CliOptions.Resolver.JAVAPARSER, options.resolver());
         assertEquals(CliOptions.Format.TEXT, options.format());
+        assertFalse(options.noFallback());
+        assertEquals(List.of(), options.ignoreGlobs());
     }
 
     @Test
@@ -198,10 +204,10 @@ class CliOptionsParserTest {
         CliOptions since = parse("project", "--since", "main");
 
         assertInstanceOf(RegexResolver.class, explicit.createResolver());
-        assertInstanceOf(ExplicitFileSource.class, explicit.createChangeSource(System.err));
+        assertInstanceOf(ExplicitFileSource.class, explicit.createChangeSource());
 
         assertInstanceOf(JavaParserResolver.class, since.createResolver());
-        assertInstanceOf(GitDiffSource.class, since.createChangeSource(System.err));
+        assertInstanceOf(GitDiffSource.class, since.createChangeSource());
     }
 
     @Test
@@ -219,7 +225,7 @@ class CliOptionsParserTest {
         CliOptions expected = new CliOptions(
                 "project", List.of("First.java", "Second.java"),
                 Optional.empty(), CliOptions.Resolver.JAVAPARSER,
-                CliOptions.Format.JSON
+                CliOptions.Format.JSON, false, List.of()
         );
 
         assertEquals(expected, parse(
@@ -237,7 +243,7 @@ class CliOptionsParserTest {
     void combinesFormatWithSinceAndResolver() {
         CliOptions expected = new CliOptions(
                 "project", List.of(), Optional.of("main"),
-                CliOptions.Resolver.REGEX, CliOptions.Format.SUREFIRE
+                CliOptions.Resolver.REGEX, CliOptions.Format.SUREFIRE, false, List.of()
         );
 
         assertEquals(expected, parse(
@@ -298,6 +304,53 @@ class CliOptionsParserTest {
                 parse("project", "First.java", "--format", "surefire").createFormatter());
         assertInstanceOf(JsonFormatter.class,
                 parse("project", "First.java", "--format", "json").createFormatter());
+    }
+
+    @Test
+    void supportsNoFallbackAnywhereAfterProjectDirectory() {
+        CliOptions before = parse("project", "--no-fallback", "First.java", "Second.java");
+        CliOptions between = parse("project", "First.java", "--no-fallback", "Second.java");
+        CliOptions after = parse("project", "First.java", "Second.java", "--no-fallback");
+
+        assertTrue(before.noFallback());
+        assertEquals(before, between);
+        assertEquals(before, after);
+        assertTrue(parse("project", "--since", "main", "--no-fallback",
+                "--resolver", "regex", "--format", "json").noFallback());
+    }
+
+    @Test
+    void rejectsDuplicateNoFallbackAndRequiresChangeSource() {
+        assertEquals("Duplicate --no-fallback", assertThrows(
+                IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--no-fallback", "--no-fallback")
+        ).getMessage());
+        assertThrows(IllegalArgumentException.class, () -> parse("project", "--no-fallback"));
+    }
+
+    @Test
+    void acceptsRepeatableIgnorePatternsWithOtherOptions() {
+        CliOptions options = parse("project", "--ignore", "*.yml", "First.java",
+                "--format", "json", "--ignore", "config/**", "Second.java");
+
+        assertEquals(List.of("First.java", "Second.java"), options.changedFiles());
+        assertEquals(List.of("*.yml", "config/**"), options.ignoreGlobs());
+        assertEquals(CliOptions.Format.JSON, options.format());
+
+        assertEquals(List.of("*.yml", "config/**"), parse("project", "--since", "main",
+                "--ignore", "*.yml", "--ignore", "config/**").ignoreGlobs());
+    }
+
+    @Test
+    void rejectsMissingInvalidIgnorePatternsAndMissingChangeSource() {
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--ignore"));
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--ignore", "--format", "json"));
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "First.java", "--ignore", "["));
+        assertThrows(IllegalArgumentException.class,
+                () -> parse("project", "--ignore", "*.yml"));
     }
 
     private CliOptions parse(String... args) {

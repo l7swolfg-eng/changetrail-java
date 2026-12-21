@@ -15,6 +15,8 @@ Instead of rerunning every test in a project, ChangeTrail helps developers ident
 - Provides a command-line interface for analyzing changes
 - Discovers changed Java files using Git
 - Supports human-readable, Maven Surefire, and JSON output
+- Falls back to all tests for changes that cannot be safely analyzed
+- Ignores documentation changes by default and supports custom ignore globs
 
 ## Technologies
 
@@ -75,27 +77,72 @@ This runs the tests and builds an executable JAR at `target/changetrail.jar`, in
 
 ```bash
 java -jar target/changetrail.jar \
-  <project-directory> <changed-file> [<changed-file>...] [--resolver regex|javaparser] [--format text|surefire|json]
+  <project-directory> <changed-file> [<changed-file>...] [--resolver regex|javaparser] [--format text|surefire|json] [--no-fallback] [--ignore <glob>]...
 ```
 
-Specify one or more changed Java files. Each path can be relative to the specified project directory or absolute. Affected files and tests are combined without duplicates.
+Specify one or more changed files. Each path can be relative to the specified project directory or absolute; a missing file or directory argument is an error. Affected files and tests are combined without duplicates.
 
 Alternatively, discover changed files using Git:
 
 ```bash
 java -jar target/changetrail.jar \
-  <project-directory> --since <ref> [--resolver regex|javaparser] [--format text|surefire|json]
+  <project-directory> --since <ref> [--resolver regex|javaparser] [--format text|surefire|json] [--no-fallback] [--ignore <glob>]...
 ```
 
 The ref can be a branch, tag, or commit. ChangeTrail compares the working tree with the merge base of the ref and HEAD, including committed, staged, and unstaged tracked changes. Untracked files are not included until staged.
 
-Only non-deleted Java files under `src/main/java` or `src/test/java` are analyzed. Other changed files are skipped with a note on standard error. If no Java files changed, ChangeTrail exits successfully. The project directory may be a subfolder of a Git repository.
+Git changes are categorized into existing analyzable Java files, other files, and deleted files. The project directory may be a subfolder of a Git repository. Renames are treated as a deletion and an addition so the removed path cannot be missed.
 
 The `--since` flag cannot be combined with explicit changed-file arguments.
 
 Use `--resolver javaparser` (the default) for AST-based analysis or `--resolver regex` for the original lightweight analysis. The option and its value may appear anywhere after the project directory, including between changed-file arguments.
 
 Use `--format text|surefire|json` to choose an output format (default: `text`). Like `--resolver`, it may appear anywhere after the project directory.
+
+### Safe fallback
+
+By default, ChangeTrail selects all existing Java test-source files under `src/test/java` if any non-ignored change cannot be analyzed by its Java dependency graph:
+
+- Non-Java files such as `pom.xml`, configuration, or resources.
+- Java files outside `src/main/java` and `src/test/java`.
+- Deleted files detected by Git, including the old paths of renamed files.
+
+Any of these changes could affect tests without a visible Java dependency edge. The fallback skips graph construction, reports all non-ignored changed paths (including deleted paths), and selects all test-source files. The affected-file list contains selected tests that were not changed directly, rather than inferred production dependencies. Text output includes a `Running all tests` line with the reasons. JSON includes `runAll` and `fallbackReasons`, and Surefire reports fallback reasons on standard error.
+
+For example, from the ChangeTrail project root:
+
+```bash
+java -jar target/changetrail.jar . pom.xml --format text
+```
+
+Use `--no-fallback` to ignore other and deleted files and analyze only the existing Java files under the source roots. Each ignored change produces a note on standard error. This can miss impacted tests and should only be used when you are confident that the ignored changes do not affect them.
+
+```bash
+java -jar target/changetrail.jar . pom.xml \
+  src/main/java/dev/changetrail/Main.java --no-fallback
+```
+
+The flag may appear anywhere after the project directory and works with both explicit paths and `--since`. Missing explicit files are still errors, even with `--no-fallback`; use Git mode to detect deletions.
+
+### Ignored files
+
+Before dependency analysis or fallback selection, ChangeTrail ignores these paths by default:
+
+- Files outside the project's `src/` directory whose filenames match `*.md` or `LICENSE*`, or are exactly `.gitignore` or `.gitattributes`.
+- Any file under the project's root `docs/` directory.
+
+These rules also apply to deleted files. No file under `src/` is ignored by default, even Markdown or license files in `src/main/resources/`. A README-only change therefore selects no tests, while a README plus a `pom.xml` change still selects every test.
+
+Add extra rules with the repeatable `--ignore <glob>` option. Patterns use Java NIO glob syntax and match the entire path relative to the project root, using forward slashes for directory separators. Quote globs in your shell: `*.yml` matches root-level YAML files, while `config/**` matches files below `config/`.
+
+```bash
+java -jar target/changetrail.jar . --since main \
+  --ignore "*.yml" --ignore "config/**" --format json
+```
+
+Custom patterns can explicitly ignore files under `src/`, including Java change seeds. Use them carefully: ignoring a meaningful change may cause missed tests. An ignored change does not remove that file from the dependency graph or from a full-test selection. Explicit paths must still exist.
+
+Every ignored change is reported on standard error and in the JSON `ignoredFiles` array. The array includes files skipped by `--no-fallback` as well. Ignored paths are omitted from `changedFiles` and `fallbackReasons`, and a documentation-only change produces empty Surefire output.
 
 ### Example
 
@@ -172,7 +219,7 @@ Output:
 -Dtest=com.shop.tests.OrderServiceTest
 ```
 
-Surefire mode prints one Maven argument containing sorted, fully qualified test class names derived from paths under `src/test/java`. If no tests are affected, it prints nothing and exits with code 0.
+Surefire mode prints one Maven argument containing sorted, fully qualified test class names derived from paths under `src/test/java`. If no tests are affected during normal analysis, it prints nothing and exits with code 0. During fallback, it lists every discovered test class explicitly; if no test-source files exist, it prints `-Dtest=*` to ensure the caller does not skip Maven.
 
 From the root of a target Maven project, use the following Bash or Zsh one-liner to pipe the selection into `mvn test` (replace `/path/to/changetrail.jar` and `main` as needed):
 
@@ -197,11 +244,14 @@ Output:
   "changedFiles": ["src/main/java/com/shop/payments/PaymentService.java"],
   "affectedFiles": ["src/main/java/com/shop/orders/OrderService.java", "src/main/java/com/shop/payments/PaymentProcessor.java", "src/test/java/com/shop/tests/OrderServiceTest.java"],
   "affectedTests": ["src/test/java/com/shop/tests/OrderServiceTest.java"],
-  "resolver": "javaparser"
+  "resolver": "javaparser",
+  "runAll": false,
+  "fallbackReasons": [],
+  "ignoredFiles": []
 }
 ```
 
-JSON uses project-relative paths with forward slashes and reports the selected resolver. Empty file lists are JSON arrays (`[]`). In both Surefire and JSON modes, informational notes and errors go to standard error, leaving standard output available for automation.
+JSON uses project-relative paths with forward slashes and reports the selected resolver. Empty file lists are JSON arrays (`[]`). The `runAll` flag indicates a safety fallback and `fallbackReasons` explains why it was triggered. When fallback is disabled or unnecessary, these fields are `false` and `[]`. In both Surefire and JSON modes, informational notes and errors go to standard error, leaving standard output available for automation.
 
 ## Testing
 
@@ -219,6 +269,8 @@ Tests cover:
 - CLI option parsing and resolver selection
 - Comparison of AST-based and regex-based resolution
 - Output formatting, JSON escaping, and machine-readable CLI output
+- Safe fallback for non-Java changes, deletions, and changes outside source roots
+- Default documentation ignores, repeatable glob patterns, and ignored-file reporting
 
 Run all tests using:
 
