@@ -267,6 +267,60 @@ The example passes the PR base branch (GitHub's `github.base_ref`) to `--since o
 
 The safety fallback stays enabled, so non-ignored configuration changes or deleted files select all tests. Static analysis is not a guarantee that every failure is detected; retain full-suite testing where appropriate.
 
+## Benchmarking
+
+The benchmark measures how well each resolver selects tests that actually fail after a controlled source mutation. It uses the existing ImpactAnalyzer and FaultInjector, not CLI-output parsing.
+
+Build ChangeTrail, then run the benchmark against a **clean Git checkout of a single-module Maven project** using Java 21 or newer and Surefire XML reports in `target/surefire-reports`:
+
+```bash
+mvn package
+java -cp target/changetrail.jar dev.changetrail.bench.Benchmark \
+  /path/to/maven-project --max-classes 20 --seed 42 --out /tmp/changetrail-results.csv
+```
+
+Options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--test-command "<cmd>"` | `mvn -q -B test` | Full-suite command, executed through the platform shell from the target project root |
+| `--max-classes N` | All production Java files | Limit the number of candidate files after shuffling; files with no concrete method are skipped |
+| `--seed S` | `42` | Seed for a reproducible candidate order |
+| `--out <path>` | `results.csv` | CSV output path, relative to the directory where the benchmark is launched |
+
+For a project with a Maven wrapper, for example:
+
+```bash
+java -cp target/changetrail.jar dev.changetrail.bench.Benchmark \
+  /path/to/maven-project --test-command "./mvnw -q -B test" --out /tmp/wrapper-results.csv
+```
+
+The benchmark refuses dirty Git working trees (including untracked files), untracked or linked production sources, and tracked or linked Surefire report directories. **Use a disposable checkout**, do not edit it during the benchmark, and keep the CSV outside the target repository or in an ignored directory. The output directory must exist. Only run trusted test commands; each command has a ten-minute timeout.
+
+1. Run the baseline suite and record its reported test classes and failures. A baseline with no reported test classes stops the experiment; pre-existing failing classes are excluded from subsequent metrics.
+2. Shuffle the sorted production Java files with the chosen seed. For each candidate with a concrete method, insert a conditional throw at the beginning of its first method.
+3. Delete the previous Surefire reports before every suite run, including the baseline. Read new failure/error reports and run impact analysis for the changed file with both resolvers.
+4. Restore the source byte for byte when each experiment exits, including on exceptions, then write one CSV row per injected fault and print the summary.
+
+The CSV records the declaring class, method, `compiled`, newly failing test classes, and each resolver's selected count, total count, and missed classes. Class sets are sorted and separated by semicolons within CSV cells. `compiled=false` is a proxy for an unusable experiment: the test command exited unsuccessfully and produced no XML reports. It may indicate a compilation error or another build/test infrastructure failure rather than a proven compiler failure.
+
+The test-class denominator is the union of classes reported by the baseline and the current run, minus baseline-failing classes. Selection counts only matching reported test classes, not helper Java files; selecting an outer test file also counts its reported nested test classes.
+
+| Summary metric | Definition |
+| --- | --- |
+| Classes tried | Number of files where a fault was injected, including unsuccessful builds |
+| Faults detected | Compiled experiments with at least one newly failing test class |
+| Average % selected | Mean of selected / total for compiled experiments with nonzero eligible test counts |
+| Safety rate | Percentage of detected faults for which the resolver missed no newly failing test class |
+| Total missed tests | Sum of missed test classes across detected faults (a class may count in multiple experiments) |
+| Undetected by suite | Compiled experiments where no new failing test class was reported |
+
+Undefined percentages are shown as `N/A`; failed builds without reports are counted separately, not as undetected faults. A successful command without reports is noted and has no observed failures. A single injected exception per file is not exhaustive mutation coverage. Results depend on the target suite, should be interpreted alongside baseline failures, and do not prove general soundness. Source files are restored in normal execution and exception paths, but forcibly killing the JVM can lose the in-memory backup. Run `mvn clean test` in the target project after the benchmark to remove potentially mutated compiled artifacts and regenerate fresh reports.
+
+## Results
+
+*Placeholder — add measurements from real benchmark runs here.*
+
 ## Testing
 
 The project uses JUnit 5 for unit and integration testing.
@@ -285,6 +339,7 @@ Tests cover:
 - Output formatting, JSON escaping, and machine-readable CLI output
 - Safe fallback for non-Java changes, deletions, and changes outside source roots
 - Default documentation ignores, repeatable glob patterns, and ignored-file reporting
+- Reversible fault injection, Surefire report parsing, benchmark metrics, and benchmark orchestration using fake test commands
 
 Run all tests using:
 
@@ -301,7 +356,7 @@ Current limitations include:
 - Only conventional Maven source directories are supported.
 - Regex mode uses line-based import parsing and same-package text matching.
 - JavaParser mode uses project-only name lookup rather than complete Java semantic resolution and may produce false positives or miss dynamically resolved dependencies.
-- Results identify potentially affected test-source files; tests are not executed automatically.
+- Normal impact analysis identifies potentially affected test-source files; the separate benchmark runs the full test suite explicitly.
 
 ## Future Improvements
 
