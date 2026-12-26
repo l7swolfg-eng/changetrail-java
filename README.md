@@ -28,20 +28,20 @@ PaymentService -> PaymentProcessor -> OrderService -> OrderServiceTest
 
 ```mermaid
 flowchart LR
-    args(["Command line"]) -->|"args"| cli["cli<br/>CliOptionsParser"]
-    cli -->|"CliOptions"| main["Main<br/>wires the pipeline"]
-    main -->|"--since ref or file list"| change["change<br/>ChangeSource"]
-    change -->|"ChangeSet"| main
-    main -->|"ChangeSet + AnalysisOptions"| analysis["analysis<br/>ImpactAnalyzer"]
-    analysis -.->|"filters docs with IgnoreRules"| change
-    analysis -->|"project root + resolver"| graph["graph<br/>DependencyGraphBuilder"]
-    graph -->|"each file + ProjectIndex"| resolve["resolve<br/>DependencyResolver"]
-    resolve -->|"files it depends on"| graph
-    graph -->|"DependencyGraph (BFS)"| analysis
-    analysis -->|"AnalysisResult"| main
-    main -->|"AnalysisResult"| output["output<br/>OutputFormatter"]
-    output -->|"text, -Dtest=..., or JSON"| stdout(["stdout"])
-    bench["bench<br/>Benchmark"] -.->|"reuses"| analysis
+    ARGS(["Command line"]) -->|"args"| CLI["cli<br/>CliOptionsParser"]
+    CLI -->|"CliOptions"| MAIN["Main<br/>wires the pipeline"]
+    MAIN -->|"--since ref or file list"| CHG["change<br/>ChangeSource"]
+    CHG -->|"ChangeSet"| MAIN
+    MAIN -->|"ChangeSet + AnalysisOptions"| ANA["analysis<br/>ImpactAnalyzer"]
+    ANA -.->|"filters docs with IgnoreRules"| CHG
+    ANA -->|"project root + resolver"| GRF["graph<br/>DependencyGraphBuilder"]
+    GRF -->|"each file + ProjectIndex"| RES["resolve<br/>DependencyResolver"]
+    RES -->|"files it depends on"| GRF
+    GRF -->|"DependencyGraph (BFS)"| ANA
+    ANA -->|"AnalysisResult"| MAIN
+    MAIN -->|"AnalysisResult"| OUT["output<br/>OutputFormatter"]
+    OUT -->|"text, -Dtest=..., or JSON"| STDOUT(["stdout"])
+    BEN["bench<br/>Benchmark"] -.->|"reuses"| ANA
 ```
 
 Arrows show the data passed between packages. Each box is a package, with the class to start reading in.
