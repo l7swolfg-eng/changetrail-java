@@ -26,15 +26,25 @@ PaymentService -> PaymentProcessor -> OrderService -> OrderServiceTest
 
 ## Architecture
 
-```text
-ChangeSource        Explicit files or Git changes
-  -> IgnoreRules    Filter documentation and custom globs
-  -> ImpactAnalyzer Coordinate analysis or full-suite fallback
-       -> DependencyResolver   Resolve project type references
-       -> DependencyGraph      Index reverse dependency edges
-       -> BFS                  Traverse transitive dependents
-  -> OutputFormatter            Emit text, Surefire argument, or JSON
+```mermaid
+flowchart LR
+    args(["Command line"]) -->|"args"| cli["cli<br/>CliOptionsParser"]
+    cli -->|"CliOptions"| main["Main<br/>wires the pipeline"]
+    main -->|"--since ref or file list"| change["change<br/>ChangeSource"]
+    change -->|"ChangeSet"| main
+    main -->|"ChangeSet + AnalysisOptions"| analysis["analysis<br/>ImpactAnalyzer"]
+    analysis -.->|"filters docs with IgnoreRules"| change
+    analysis -->|"project root + resolver"| graph["graph<br/>DependencyGraphBuilder"]
+    graph -->|"each file + ProjectIndex"| resolve["resolve<br/>DependencyResolver"]
+    resolve -->|"files it depends on"| graph
+    graph -->|"DependencyGraph (BFS)"| analysis
+    analysis -->|"AnalysisResult"| main
+    main -->|"AnalysisResult"| output["output<br/>OutputFormatter"]
+    output -->|"text, -Dtest=..., or JSON"| stdout(["stdout"])
+    bench["bench<br/>Benchmark"] -.->|"reuses"| analysis
 ```
+
+Arrows show the data passed between packages. Each box is a package, with the class to start reading in.
 
 Each Java file is a graph vertex. If class A depends on B, the graph stores the edge B -> A. Breadth-first search (BFS) finds direct and indirect dependents without looping on cycles. The analyzer combines results for all changed files and includes directly changed tests.
 
