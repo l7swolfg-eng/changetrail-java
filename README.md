@@ -44,7 +44,7 @@ flowchart LR
     BEN["bench<br/>Benchmark"] -.->|"reuses"| ANA
 ```
 
-Arrows show the data passed between packages. Each box is a package, with the class to start reading in.
+Arrows show the data passed between packages. Each box is a package, with the class to start reading in. If a non-Java or deleted file changed, `analysis` skips the graph and selects every test.
 
 Each Java file is a graph vertex. If class A depends on B, the graph stores the edge B -> A. Breadth-first search (BFS) finds direct and indirect dependents without looping on cycles. The analyzer combines results for all changed files and includes directly changed tests.
 
