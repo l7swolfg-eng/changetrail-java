@@ -1,6 +1,6 @@
 package dev.changetrail.bench;
 
-import dev.changetrail.CliOptions;
+import dev.changetrail.resolve.ResolverType;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -21,7 +21,7 @@ final class BenchmarkOutput {
     static void writeCsv(Path output, List<BenchmarkResult> results) throws IOException {
         try (var writer = Files.newBufferedWriter(output, StandardCharsets.UTF_8)) {
             List<String> header = new ArrayList<>(List.of("class", "method", "compiled", "failingTests"));
-            for (CliOptions.Resolver resolver : CliOptions.Resolver.values()) {
+            for (ResolverType resolver : ResolverType.values()) {
                 String name = resolver.name().toLowerCase(Locale.ROOT);
                 header.addAll(List.of(name + "SelectedCount", name + "TotalTests", name + "MissedTests"));
             }
@@ -32,7 +32,7 @@ final class BenchmarkOutput {
                 List<String> row = new ArrayList<>(List.of(result.className(), result.method(),
                         Boolean.toString(result.compiled()), joined(result.failingTests())));
 
-                for (CliOptions.Resolver resolver : CliOptions.Resolver.values()) {
+                for (ResolverType resolver : ResolverType.values()) {
                     BenchmarkResult.Selection selection = result.selections().get(resolver);
                     row.addAll(List.of(Integer.toString(selection.selectedCount()),
                             Integer.toString(selection.totalTests()), joined(selection.missedTests())));
@@ -65,14 +65,14 @@ final class BenchmarkOutput {
         out.printf("%-12s %13s %16s %16s %13s %13s%n",
                 "Resolver", "Classes tried", "Faults detected", "Avg selected %", "Safety rate %", "Missed tests");
 
-        for (CliOptions.Resolver resolver : CliOptions.Resolver.values()) {
+        for (ResolverType resolver : ResolverType.values()) {
             BenchmarkSummary summary = BenchmarkSummary.summarize(results, resolver);
             out.printf(Locale.ROOT, "%-12s %13d %16d %16s %13s %13d%n",
                     resolver.name().toLowerCase(Locale.ROOT), summary.classesTried(), summary.detectedFaults(),
                     percent(summary.averageSelectedPercent()), percent(summary.safetyRate()), summary.totalMissedTests());
         }
 
-        BenchmarkSummary summary = BenchmarkSummary.summarize(results, CliOptions.Resolver.REGEX);
+        BenchmarkSummary summary = BenchmarkSummary.summarize(results, ResolverType.REGEX);
         out.println("Undetected by suite: " + summary.undetectedFaults());
         out.println("Build/test command failed without reports: " + summary.uncompiledFaults());
     }

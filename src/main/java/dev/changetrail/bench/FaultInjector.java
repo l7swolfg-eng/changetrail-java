@@ -21,11 +21,30 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Optional;
 
+/**
+ * Temporarily makes the first method with a body throw an exception for the benchmark.
+ */
 public class FaultInjector {
 
     private static final String FAULT =
             "if (true) throw new RuntimeException(\"changetrail-injected-fault\");";
 
+    /**
+     * Creates the benchmark utility. Each injection stores its original bytes in a separate
+     * handle.
+     */
+    public FaultInjector() {
+    }
+
+    /**
+     * Inserts a throw at the start of the first method with a body. Close the returned handle
+     * to restore the file.
+     *
+     * @param file the UTF-8 Java source file to modify
+     * @return a restoration handle, or an empty optional if no method has a body
+     * @throws IOException if the source cannot be read or written
+     * @throws ParseProblemException if JavaParser rejects the source
+     */
     public static Optional<InjectedFault> inject(Path file) throws IOException {
         Path sourceFile = file.toAbsolutePath().normalize();
         byte[] original = Files.readAllBytes(sourceFile);
@@ -119,6 +138,9 @@ public class FaultInjector {
         return file.getFileName() + "." + method.getNameAsString();
     }
 
+    /**
+     * Identifies the modified method and restores the original source bytes when closed.
+     */
     public static final class InjectedFault implements AutoCloseable {
         private final Path file;
         private final String description;
@@ -131,10 +153,20 @@ public class FaultInjector {
             this.original = original;
         }
 
+        /**
+         * Identifies the mutation in the benchmark report.
+         *
+         * @return the declaring type or file and the modified method name
+         */
         public String description() {
             return description;
         }
 
+        /**
+         * Writes the original bytes back unless the file has already been restored.
+         *
+         * @throws IOException if the original file cannot be written back
+         */
         public void restore() throws IOException {
             if (!restored) {
                 // Restore bytes directly, without parsing or re-encoding the source.
@@ -143,6 +175,11 @@ public class FaultInjector {
             }
         }
 
+        /**
+         * Restores the source when a try-with-resources block ends.
+         *
+         * @throws IOException if the original file cannot be written back
+         */
         @Override
         public void close() throws IOException {
             restore();

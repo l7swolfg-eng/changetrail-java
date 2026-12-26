@@ -1,6 +1,6 @@
 package dev.changetrail.bench;
 
-import dev.changetrail.CliOptions;
+import dev.changetrail.resolve.ResolverType;
 
 import java.util.Map;
 import java.util.Set;
@@ -10,7 +10,7 @@ record BenchmarkResult(
         String method,
         boolean compiled,
         Set<String> failingTests,
-        Map<CliOptions.Resolver, Selection> selections
+        Map<ResolverType, Selection> selections
 ) {
     BenchmarkResult {
         failingTests = Set.copyOf(failingTests);

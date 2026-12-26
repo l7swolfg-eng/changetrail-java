@@ -125,11 +125,23 @@ record SurefireReports(Set<String> testClasses, Set<String> failingClasses, int 
             factory.setExpandEntityReferences(false);
             DocumentBuilder parser = factory.newDocumentBuilder();
             parser.setErrorHandler(new DefaultHandler() {
+                /**
+                 * Rejects a malformed test report instead of counting incomplete results.
+                 *
+                 * @param error the XML parsing failure
+                 * @throws SAXException the reported parsing failure
+                 */
                 @Override
                 public void error(SAXParseException error) throws SAXException {
                     throw error;
                 }
 
+                /**
+                 * Rejects a malformed test report instead of counting incomplete results.
+                 *
+                 * @param error the XML parsing failure
+                 * @throws SAXException the reported parsing failure
+                 */
                 @Override
                 public void fatalError(SAXParseException error) throws SAXException {
                     throw error;

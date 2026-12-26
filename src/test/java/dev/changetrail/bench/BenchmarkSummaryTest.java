@@ -1,7 +1,7 @@
 package dev.changetrail.bench;
 
-import dev.changetrail.AnalysisResult;
-import dev.changetrail.CliOptions;
+import dev.changetrail.analysis.AnalysisResult;
+import dev.changetrail.resolve.ResolverType;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -22,7 +22,7 @@ class BenchmarkSummaryTest {
                 result(false, Set.of(), selection(4, 4), selection(4, 4))
         );
 
-        BenchmarkSummary regex = BenchmarkSummary.summarize(results, CliOptions.Resolver.REGEX);
+        BenchmarkSummary regex = BenchmarkSummary.summarize(results, ResolverType.REGEX);
         assertEquals(4, regex.classesTried());
         assertEquals(2, regex.detectedFaults());
         assertEquals(1, regex.undetectedFaults());
@@ -31,7 +31,7 @@ class BenchmarkSummaryTest {
         assertEquals(50.0, regex.safetyRate().orElseThrow(), 0.0001);
         assertEquals(2, regex.totalMissedTests());
 
-        BenchmarkSummary javaParser = BenchmarkSummary.summarize(results, CliOptions.Resolver.JAVAPARSER);
+        BenchmarkSummary javaParser = BenchmarkSummary.summarize(results, ResolverType.JAVAPARSER);
         assertEquals((75.0 + 40.0 + 25.0) / 3, javaParser.averageSelectedPercent().orElseThrow(), 0.0001);
         assertEquals(100.0, javaParser.safetyRate().orElseThrow(), 0.0001);
         assertEquals(0, javaParser.totalMissedTests());
@@ -42,7 +42,7 @@ class BenchmarkSummaryTest {
         BenchmarkSummary summary = BenchmarkSummary.summarize(List.of(
                 result(true, Set.of(), selection(0, 0), selection(0, 0)),
                 result(false, Set.of(), selection(0, 8), selection(0, 8))
-        ), CliOptions.Resolver.REGEX);
+        ), ResolverType.REGEX);
 
         assertEquals(0, summary.detectedFaults());
         assertTrue(summary.averageSelectedPercent().isEmpty());
@@ -52,7 +52,7 @@ class BenchmarkSummaryTest {
 
     @Test
     void emptyBenchmarkHasNoRates() {
-        BenchmarkSummary summary = BenchmarkSummary.summarize(List.of(), CliOptions.Resolver.JAVAPARSER);
+        BenchmarkSummary summary = BenchmarkSummary.summarize(List.of(), ResolverType.JAVAPARSER);
 
         assertEquals(0, summary.classesTried());
         assertTrue(summary.averageSelectedPercent().isEmpty());
@@ -64,7 +64,7 @@ class BenchmarkSummaryTest {
         AnalysisResult impact = new AnalysisResult(List.of(), List.of(),
                 List.of(Path.of("src/test/java/example/OuterTest.java"),
                         Path.of("src/test/java/example/Helper.java")),
-                CliOptions.Resolver.JAVAPARSER, false, List.of(), List.of());
+                ResolverType.JAVAPARSER, false, List.of(), List.of());
 
         BenchmarkResult.Selection actual = Benchmark.measureSelection(impact,
                 Set.of("example.OuterTest", "example.OuterTest$Nested", "example.OtherTest"),
@@ -77,7 +77,7 @@ class BenchmarkSummaryTest {
                                           BenchmarkResult.Selection regex,
                                           BenchmarkResult.Selection javaParser) {
         return new BenchmarkResult("example.Production", "method", compiled, failing,
-                Map.of(CliOptions.Resolver.REGEX, regex, CliOptions.Resolver.JAVAPARSER, javaParser));
+                Map.of(ResolverType.REGEX, regex, ResolverType.JAVAPARSER, javaParser));
     }
 
     private static BenchmarkResult.Selection selection(int selected, int total, String... missed) {

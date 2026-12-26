@@ -1,6 +1,6 @@
 package dev.changetrail.bench;
 
-import dev.changetrail.CliOptions;
+import dev.changetrail.resolve.ResolverType;
 
 import java.util.List;
 import java.util.OptionalDouble;
@@ -15,7 +15,7 @@ record BenchmarkSummary(
         int totalMissedTests
 ) {
 
-    static BenchmarkSummary summarize(List<BenchmarkResult> results, CliOptions.Resolver resolver) {
+    static BenchmarkSummary summarize(List<BenchmarkResult> results, ResolverType resolver) {
         int detected = 0;
         int safe = 0;
         int undetected = 0;

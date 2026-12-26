@@ -1,12 +1,12 @@
 package dev.changetrail.bench;
 
 import com.github.javaparser.ParseProblemException;
-import dev.changetrail.AnalysisOptions;
-import dev.changetrail.AnalysisResult;
-import dev.changetrail.ChangeSet;
-import dev.changetrail.CliOptions;
-import dev.changetrail.ImpactAnalyzer;
-import dev.changetrail.JavaFileScanner;
+import dev.changetrail.analysis.AnalysisOptions;
+import dev.changetrail.analysis.AnalysisResult;
+import dev.changetrail.analysis.ImpactAnalyzer;
+import dev.changetrail.change.ChangeSet;
+import dev.changetrail.graph.JavaFileScanner;
+import dev.changetrail.resolve.ResolverType;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,6 +27,10 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
 
+/**
+ * Compares the tests selected by each resolver with the tests that fail after a fault is
+ * injected.
+ */
 public class Benchmark {
 
     private static final Path MAIN_ROOT = Path.of("src/main/java");
@@ -35,10 +39,31 @@ public class Benchmark {
     private static final Duration GIT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration TEST_TIMEOUT = Duration.ofMinutes(10);
 
+    /**
+     * Creates the command-line entry point. Use {@link #run} to benchmark without exiting the
+     * JVM.
+     */
+    public Benchmark() {
+    }
+
+    /**
+     * Runs the fault-injection benchmark and exits with its status.
+     *
+     * @param args the project directory followed by optional benchmark settings
+     */
     public static void main(String[] args) {
         System.exit(run(args, System.out, System.err));
     }
 
+    /**
+     * Runs the baseline and fault trials, writes a CSV, and prints a summary without exiting
+     * the JVM.
+     *
+     * @param args the project directory and benchmark options
+     * @param out the stream for progress and summary output
+     * @param err the stream for diagnostics and usage help
+     * @return 0 on completion, or 1 for invalid input, interruption, or a failed benchmark
+     */
     public static int run(String[] args, PrintStream out, PrintStream err) {
         BenchmarkOptions options;
         try {
@@ -123,11 +148,11 @@ public class Benchmark {
                 Set<String> failing = new HashSet<>(run.reports().failingClasses());
                 failing.removeAll(baselineFailures);
 
-                Map<CliOptions.Resolver, BenchmarkResult.Selection> selections =
-                        new EnumMap<>(CliOptions.Resolver.class);
+                Map<ResolverType, BenchmarkResult.Selection> selections =
+                        new EnumMap<>(ResolverType.class);
                 ChangeSet changes = new ChangeSet(List.of(file), List.of(), List.of());
 
-                for (CliOptions.Resolver resolver : CliOptions.Resolver.values()) {
+                for (ResolverType resolver : ResolverType.values()) {
                     AnalysisResult impact = analyzer.analyze(root, changes,
                             new AnalysisOptions(resolver, List.of(), false));
                     selections.put(resolver, measureSelection(impact, total, failing));
