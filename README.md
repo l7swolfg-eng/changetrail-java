@@ -27,7 +27,7 @@ PaymentService -> PaymentProcessor -> OrderService -> OrderServiceTest
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     ARGS(["Command line"]) -->|"args"| CLI["cli<br/>CliOptionsParser"]
     CLI -->|"CliOptions"| MAIN["Main<br/>wires the pipeline"]
     MAIN -->|"--since ref or file list"| CHG["change<br/>ChangeSource"]
